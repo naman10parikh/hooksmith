@@ -113,7 +113,10 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
   });
   const stdout = r.stdout ?? "";
   const stderr = r.stderr ?? "";
-  const timedOut = r.error !== undefined || r.signal !== null;
+  // A hook may exit without reading its input. The pipe then breaks, which is no failure of the hook.
+  const unread = (r.error as NodeJS.ErrnoException | undefined)?.code === "EPIPE" && r.status !== null;
+  const error = unread ? undefined : r.error;
+  const timedOut = error !== undefined || r.signal !== null;
   return {
     ok: !timedOut,
     exitCode: r.status,
@@ -122,7 +125,7 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
     stderr,
     durationMs: Date.now() - started,
     sandbox: "local",
-    ...(timedOut ? { error: r.error?.message ?? `killed by ${r.signal}` } : {}),
+    ...(timedOut ? { error: error?.message ?? `killed by ${r.signal}` } : {}),
   };
 }
 

@@ -15,6 +15,11 @@ describe("fireTest reads a PermissionRequest reply", () => {
     expect(r).toMatchObject({ ok: true, decision: "allow", reason: "" });
   });
 
+  it("a hook that exits without reading a large input still counts as run", async () => {
+    const r = await fireTest({ command: hook({ behavior: "allow" }), event: "PermissionRequest", toolInput: { command: "x".repeat(4_000_000) } });
+    expect(r).toMatchObject({ ok: true, decision: "allow" });
+  });
+
   it("the same reply decides nothing on PreToolUse", async () => {
     const r = await fireTest({ command: hook({ behavior: "deny", message: "no" }), event: "PreToolUse" });
     expect(r.decision).toBe("pass");
