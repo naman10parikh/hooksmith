@@ -36,7 +36,7 @@
       "event": "PostToolUse",
       "matcher": "Write|Edit",
       "description": "Auto-format written/edited files with prettier",
-      "command": "npx prettier --write \"$CLAUDE_TOOL_INPUT_FILE_PATH\" 2>/dev/null || true",
+      "command": "f=$(node -p \"JSON.parse(require('fs').readFileSync(0,'utf8')).tool_input.file_path\") && npx prettier --write \"$f\" 2>/dev/null || true",
       "projectTypes": ["nextjs", "node"],
       "requiredEnv": []
     },

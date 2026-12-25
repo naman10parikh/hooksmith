@@ -69,11 +69,16 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
 /** Decode a hook's decision from its exit code and output, following the Claude Code hooks reference. */
 export function decodeDecision(exitCode: number | null, stdout: string, stderr: string): { decision: Decision; reason: string } {
   if (exitCode === 2) return { decision: "block", reason: stderr.trim() || "exit code 2" };
-  const lastJson = stdout
-    .trim()
+  const text = stdout.trim();
+  let lastJson = text
     .split("\n")
     .reverse()
     .find((l) => l.trim().startsWith("{"));
+  try {
+    if (text.startsWith("{") && JSON.parse(text)) lastJson = text; // one JSON object may span several lines
+  } catch {
+    // Intentionally silent: stdout is not one JSON object, so the last JSON line is used.
+  }
   if (lastJson) {
     try {
       const out = JSON.parse(lastJson) as Record<string, unknown>;
