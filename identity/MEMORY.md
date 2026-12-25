@@ -11,7 +11,7 @@
 
 ## Hook events
 
-Claude Code fires 33 hook events and accepts 5 handler types (`command`, `http`, `mcp_tool`, `prompt`,
+Claude Code fires more events than the table below shows and accepts 5 handler types (`command`, `http`, `mcp_tool`, `prompt`,
 `agent`) as of 2026-10-19; the full list is `VALID_EVENTS` in `src/linter.ts`, checked nightly against the
 published settings schema. Timeouts are in seconds. The events most harnesses use:
 

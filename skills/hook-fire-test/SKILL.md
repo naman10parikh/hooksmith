@@ -60,4 +60,5 @@ mismatch adds `expected decision=<x>` and exits 1.
 - `hooksmith test` never starts a Claude session and spends nothing. `hooksmith verify` does start
   one (it proves the event pipeline fires end to end) and is the slower, rarer check.
 - `$CLAUDE_PROJECT_DIR` is set to `--cwd` (default: the working directory), as Claude Code sets it.
+- Exit code 0 does not prove the hook worked. Most crashes, and a missing shell or node script, show as `decision=pass` with the reason `non-blocking error (exit N)`, and the run still exits 0. Read the reason line.
 - MCP clients get the same check as the `hook_test` tool on `hooksmith-mcp`.

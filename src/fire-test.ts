@@ -62,7 +62,7 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
     payload.tool_use_id = "toolu_hooksmith_fire_test";
     if (event === "PostToolUse") payload.tool_response = { stdout: "", stderr: "", exit_code: 0 };
   }
-  if (event === "UserPromptSubmit") payload.user_message = "hooksmith fire-test";
+  if (event === "UserPromptSubmit") payload.prompt = "hooksmith fire-test";
   return payload;
 }
 

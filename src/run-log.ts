@@ -19,12 +19,12 @@
 import { appendFileSync, mkdirSync } from "fs";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
+import { hooksmithRoot } from "./recall.js";
 
 // ── Locate logs/ dir relative to this module ───────────────────────────────
 
-const __filename = fileURLToPath(import.meta.url);
-const repoRoot = resolve(dirname(__filename), "../../"); // dist/src → repo root
-const LOG_PATH = resolve(repoRoot, "logs/run-log.jsonl");
+/** The same file whether this runs from dist/src/ (built) or src/ (tsx, vitest). */
+export const LOG_PATH = resolve(hooksmithRoot(), "logs/run-log.jsonl");
 
 // ── Log entry shape ────────────────────────────────────────────────────────
 

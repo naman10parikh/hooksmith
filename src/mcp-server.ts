@@ -14,7 +14,7 @@
 
 import * as readline from "readline";
 import { generateHooksBlock, detectProjectType } from "./generator.js";
-import { lintHooksBlock, formatLintResult } from "./linter.js";
+import { lintHooksBlock, formatLintResult, projectRootOf } from "./linter.js";
 import { appendRunLog } from "./run-log.js";
 import { fireTest, type FireTestInput } from "./fire-test.js";
 import { readFileSync } from "fs";
@@ -142,11 +142,9 @@ function handleHookGenerate(
       ? (rawRecipes as string[])
       : (["all"] as ["all"]);
 
-  const hooksDir = `${projectRoot}/.claude/hooks`;
   const block = generateHooksBlock({
     projectType: projectType as "nextjs" | "node" | "python" | "generic",
     recipes: recipes as Parameters<typeof generateHooksBlock>[0]["recipes"],
-    hooksDir,
   });
 
   appendRunLog("mcp-generate", { projectRoot, projectType, detectedType });
@@ -183,7 +181,7 @@ function handleHookLint(
     };
   }
 
-  const result = lintHooksBlock(hooksBlock as Record<string, unknown>);
+  const result = lintHooksBlock(hooksBlock as Record<string, unknown>, projectRootOf(settingsPath));
   appendRunLog("mcp-lint", {
     settingsPath,
     errorCount: result.errorCount,

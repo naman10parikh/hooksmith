@@ -316,7 +316,7 @@ describe("Task 3 — Verify harness is importable and returns structured result"
 describe("Task 4 — the linter matches Claude Code as of October 2026", () => {
   it("newer events are valid (UserPromptSubmit, PostToolUseFailure, SubagentStart, PreModelSwitch)", () => {
     const hook = { hooks: [{ type: "command", command: "/usr/bin/true" }] };
-    const result = lintHooksBlock({ UserPromptSubmit: [hook], PostToolUseFailure: [hook], SubagentStart: [hook], PreModelSwitch: [hook] });
+    const result = lintHooksBlock({ UserPromptSubmit: [hook], PostToolUseFailure: [hook], SubagentStart: [hook], PreModelSwitch: [hook], PreSkillShellCommand: [hook], Interrupt: [hook] });
     expect(result.violations.filter((v) => v.code === "UNKNOWN_EVENT")).toEqual([]);
   });
 

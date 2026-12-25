@@ -19,7 +19,7 @@
 
 1. Read the failed step in the improve.yml run, and the last lines of `logs/run-log.jsonl`
 2. Check if Claude Code updated hook event names (API may have changed)
-3. If recipe broken: fix in `catalog/` and re-run `pnpm verify`
+3. If recipe broken: fix it in `src/generator.ts`, keep `catalog/recipes.json` in step, and re-run `pnpm verify`
 4. If verify harness itself broken: check for Claude Code CLI updates
 5. If unfixable: open a GitHub issue that names the failing event or recipe
 
