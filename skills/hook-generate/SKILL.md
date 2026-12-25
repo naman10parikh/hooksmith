@@ -48,4 +48,6 @@ Run-log entry written to logs/run-log.jsonl
 
 - Recipe `all` uses DEFAULT_RECIPES for the detected project type (10 recipes for nextjs, fewer for others).
 - To override, pass `--recipes=session-start,pre-tool-block` (comma-separated RecipeIds).
-- The `hooksDir` embedded in commands defaults to `<project-root>/.claude/hooks`. Adjust if the project puts hooks elsewhere.
+- The commands point at `"$CLAUDE_PROJECT_DIR/.claude/hooks/..."`, so the block works on any machine. Adjust if the project puts hooks elsewhere.
+- `lint` checks those paths on disk when the settings file is in the project's own `.claude/` folder. Keep the quotes, then fire-test each hook.
+- The generator does not write the scripts. `lint` reports `SCRIPT_NOT_FOUND` for each one until it exists.

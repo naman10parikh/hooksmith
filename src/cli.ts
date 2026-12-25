@@ -17,7 +17,7 @@ import {
   type GenerateOptions,
   type RecipeId,
 } from "./generator.js";
-import { lintHooksBlock, formatLintResult } from "./linter.js";
+import { lintHooksBlock, formatLintResult, projectRootOf } from "./linter.js";
 import { verifyHooksFire } from "./verify.js";
 import { fireTest, type FireTestInput, type FireTestResult } from "./fire-test.js";
 import { recall, hooksmithRoot } from "./recall.js";
@@ -118,8 +118,7 @@ if (sub === "generate") {
     ? (recipesFlag.split("=")[1]?.split(",") as RecipeId[])
     : (["all"] as ["all"]);
 
-  const hooksDir = resolve(projectRoot, ".claude/hooks");
-  const block = generateHooksBlock({ projectType, recipes, hooksDir });
+  const block = generateHooksBlock({ projectType, recipes });
 
   appendRunLog("generate", { projectRoot, projectType, detectedType, events: Object.keys(block).length });
   process.stdout.write(JSON.stringify({ hooks: block }, null, 2) + "\n");
@@ -150,7 +149,7 @@ if (sub === "lint") {
     process.exit(0);
   }
 
-  const result = lintHooksBlock(hooksBlock as Record<string, unknown>);
+  const result = lintHooksBlock(hooksBlock as Record<string, unknown>, projectRootOf(settingsPath));
   appendRunLog("lint", { settingsPath, errorCount: result.errorCount, warningCount: result.warningCount });
   process.stdout.write(formatLintResult(result) + "\n");
   process.exit(result.errorCount > 0 ? 1 : 0);

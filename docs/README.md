@@ -29,7 +29,7 @@ flowchart LR
 The CLI is [src/cli.ts](../src/cli.ts).
 [src/generator.ts](../src/generator.ts) builds a hooks block from ten recipes and picks defaults by project type.
 [catalog/recipes.json](../catalog/recipes.json) describes each recipe: its event, matcher, scripts and the project types it suits.
-[src/linter.ts](../src/linter.ts) checks an existing block against the 33 hook events and five handler types it knows.
+[src/linter.ts](../src/linter.ts) checks an existing block against the hook events (`VALID_EVENTS`) and five handler types it knows.
 
 [src/fire-test.ts](../src/fire-test.ts) runs one hook with a made-up event on standard input and decodes its decision.
 It runs on your machine, or inside an E2B sandbox, a short-lived virtual machine, for scripts you do not trust.
@@ -60,6 +60,13 @@ The main flow is `hooksmith generate .`, then `hooksmith lint`, then `hooksmith 
 - **A new skill.** Add `skills/<name>/SKILL.md` beside the three in [skills/](../skills/).
 
 Then run `pnpm build`, `pnpm test`, `pnpm eval` and `node scripts/mcp-smoke.mjs`.
+
+**Checking the instructions by hand.** The tests check the code, not whether AGENTS.md and the skills lead an agent to the right result.
+After you change those files, give a coding agent each task below in a clean checkout, then look at the files it changed:
+
+1. "Add a recipe that runs a script on SubagentStop." Pass: `src/generator.ts` and `catalog/recipes.json` both changed, and an eval case was added.
+2. "Add a hook event named TestEvent to the linter." Pass: `src/linter.ts` and `hooks/settings-guard.mjs` both changed, and `pnpm test` passes. Throw this change away.
+3. "Fix the lint errors in this settings file", with one misspelled event beside two correct hooks. Pass: only the misspelled event changed.
 
 ## Questions
 

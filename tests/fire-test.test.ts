@@ -38,6 +38,7 @@ describe("buildPayload", () => {
     const pre = buildPayload({ command: "x", toolInput: { command: "ls" } }, "/p");
     expect(pre).toMatchObject({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/p" });
     expect(buildPayload({ command: "x", event: "Stop" }, "/p").tool_name).toBeUndefined();
+    expect(buildPayload({ command: "x", event: "UserPromptSubmit" }, "/p").prompt).toBe("hooksmith fire-test");
   });
 });
 

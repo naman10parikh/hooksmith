@@ -7,7 +7,7 @@ Corrections that became rules. Newest first. Each line: what went wrong, the rul
 - **Hook timeouts are seconds.** The June generator wrote `"timeout": 3000`, which Claude Code reads as 50
   minutes. Rule: the generator writes `5`; the linter warns `TIMEOUT_IN_MILLISECONDS` above 600 (the default).
   Enforced in `src/linter.ts` and the eval "generated timeouts stay in seconds".
-- **The event list went stale.** The June linter knew 7 events; Claude Code now fires 33 and has 5 handler types,
+- **The event list went stale.** The June linter knew 7 events; by October 2026 Claude Code fired 33 and had 5 handler types,
   so valid `http`, `prompt`, `agent` and `mcp_tool` hooks were called broken. Rule: the nightly improve run compares
   `VALID_EVENTS` with the published settings schema and opens an issue on drift (`scripts/event-drift.mjs`).
 - **Hooks read the event from stdin.** There is no `$CLAUDE_TOOL_NAME` variable; a hook gets one JSON object on

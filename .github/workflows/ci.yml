@@ -22,3 +22,4 @@ jobs:
       - run: node scripts/mcp-smoke.mjs # hooksmith-mcp answers over real stdio
       - run: node dist/src/cli.js lint .claude/settings.json && node dist/src/cli.js lint hooks/hooks.json
       - run: node dist/src/cli.js test --settings=.claude/settings.json # every hook of its own fires once
+      - run: node --test .claude/hooks/check-guards.mjs # the two guards refuse and pass what they should

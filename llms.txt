@@ -11,7 +11,7 @@
 ## Skills
 
 - [skills/hook-generate/SKILL.md](skills/hook-generate/SKILL.md): generate a hooks block for a project from the recipe catalog
-- [skills/hook-lint/SKILL.md](skills/hook-lint/SKILL.md): lint a hooks block against today's 33 events and 5 handler types
+- [skills/hook-lint/SKILL.md](skills/hook-lint/SKILL.md): lint a hooks block against the hook events and 5 handler types hooksmith knows
 - [skills/hook-fire-test/SKILL.md](skills/hook-fire-test/SKILL.md): fire a hook with a synthetic event and read its decision, locally or in E2B
 
 ## MCP tools

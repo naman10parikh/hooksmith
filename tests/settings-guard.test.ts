@@ -18,7 +18,7 @@ const fire = (file: string) =>
   fireTest({ command: `node "${GUARD}"`, event: "PostToolUse", toolName: "Write", toolInput: { file_path: file } });
 
 describe("hooks/settings-guard.mjs", () => {
-  it("keeps the same 33 events as the linter (its fallback list)", () => {
+  it("keeps the same events as the linter (its fallback list)", () => {
     const text = readFileSync(GUARD, "utf8");
     const list = text.slice(text.indexOf("new Set(["), text.indexOf("]);"));
     const events = [...list.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);

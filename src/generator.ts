@@ -34,7 +34,7 @@ export interface GenerateOptions {
   projectType: ProjectType;
   /** Which recipe IDs to include. 'all' expands to every recipe. */
   recipes: RecipeId[] | ["all"];
-  /** Absolute path to the hooks/ directory where scripts will live */
+  /** Directory where the scripts will live. Default: $CLAUDE_PROJECT_DIR/.claude/hooks */
   hooksDir?: string;
 }
 
@@ -64,12 +64,15 @@ export type HooksBlock = {
 /**
  * Builds a recipe entry keyed by RecipeId.
  * Each entry returns the HookMatcher(s) it contributes.
- * `hooksDir` is the absolute path to where scripts live.
+ * `hooksDir` is where scripts live: an absolute path, or one that starts with a variable.
  */
 function buildRecipes(hooksDir: string): Record<RecipeId, HookMatcher[]> {
+  // Quote a path that starts with a variable: the project folder may have a space in its name.
+  const at = (script: string): string =>
+    hooksDir.startsWith("$") ? `"${hooksDir}/${script}"` : `${hooksDir}/${script}`;
   const h = (script: string, opts?: { timeout?: number }): HookEntry => ({
     type: "command",
-    command: `${hooksDir}/${script}`,
+    command: at(script),
     ...(opts?.timeout !== undefined ? { timeout: opts.timeout } : {}),
   });
 
@@ -93,7 +96,7 @@ function buildRecipes(hooksDir: string): Record<RecipeId, HookMatcher[]> {
         hooks: [
           {
             type: "command",
-            command: `node ${hooksDir}/block-dangerous-commands.js`,
+            command: `node ${at("block-dangerous-commands.js")}`,
             timeout: 5, // seconds: Claude Code reads hook timeouts in seconds
           },
         ],
@@ -155,7 +158,7 @@ function buildRecipes(hooksDir: string): Record<RecipeId, HookMatcher[]> {
 
 type EventKey = keyof HooksBlock;
 
-const RECIPE_EVENT: Record<RecipeId, EventKey> = {
+export const RECIPE_EVENT: Record<RecipeId, EventKey> = {
   "session-start": "SessionStart",
   "compact-restore": "SessionStart",
   "pre-tool-block": "PreToolUse",
@@ -170,7 +173,7 @@ const RECIPE_EVENT: Record<RecipeId, EventKey> = {
 
 // ── Default recipes by project type ───────────────────────────────────────
 
-const DEFAULT_RECIPES: Record<ProjectType, RecipeId[]> = {
+export const DEFAULT_RECIPES: Record<ProjectType, RecipeId[]> = {
   nextjs: [
     "session-start",
     "compact-restore",
@@ -232,7 +235,7 @@ export function detectProjectType(projectRoot: string): ProjectType {
 // ── Main generator ─────────────────────────────────────────────────────────
 
 export function generateHooksBlock(opts: GenerateOptions): HooksBlock {
-  const hooksDir = opts.hooksDir ?? `${opts.projectType}/.claude/hooks`;
+  const hooksDir = opts.hooksDir ?? "$CLAUDE_PROJECT_DIR/.claude/hooks";
   const catalog = buildRecipes(hooksDir);
 
   // Resolve recipe list

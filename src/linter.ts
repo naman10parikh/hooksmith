@@ -13,6 +13,8 @@
  */
 
 import { existsSync, accessSync, constants } from "fs";
+import { homedir } from "os";
+import { basename, dirname, join, resolve } from "path";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -34,8 +36,8 @@ export interface LintResult {
 
 // ── Known event names ──────────────────────────────────────────────────────
 
-// Every event Claude Code fires, as of 19 October 2026: code.claude.com/docs/en/hooks (33 events) and the
-// settings schema at json.schemastore.org/claude-code-settings.json (31; it lacks the two model-switch events).
+// Every event Claude Code fires, as of 24 December 2026: code.claude.com/docs/en/hooks (35 events). The settings
+// schema at json.schemastore.org/claude-code-settings.json can trail that page (it had 31 in October 2026).
 export const VALID_EVENTS = new Set([
   "Setup",
   "SessionStart",
@@ -70,6 +72,8 @@ export const VALID_EVENTS = new Set([
   "Elicitation",
   "ElicitationResult",
   "SessionEnd",
+  "PreSkillShellCommand",
+  "Interrupt",
 ]);
 
 // Handler types and the field each one requires (from the same schema).
@@ -86,8 +90,16 @@ const DEFAULT_TIMEOUT_SECONDS = 600;
 
 // ── Linter ─────────────────────────────────────────────────────────────────
 
+/** The project a settings file belongs to. None for the user-wide ~/.claude/ or a file outside a .claude/ folder. */
+export function projectRootOf(settingsPath: string): string | undefined {
+  const dir = dirname(resolve(settingsPath));
+  const root = dirname(dir);
+  return basename(dir) === ".claude" && root !== homedir() ? root : undefined;
+}
+
+/** With `projectRoot`, scripts named as "$CLAUDE_PROJECT_DIR/..." are checked on disk too. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function lintHooksBlock(hooksBlock: Record<string, any>): LintResult {
+export function lintHooksBlock(hooksBlock: Record<string, any>, projectRoot?: string): LintResult {
   const violations: LintViolation[] = [];
 
   function add(
@@ -204,7 +216,7 @@ export function lintHooksBlock(hooksBlock: Record<string, any>): LintResult {
         }
 
         // Extract the script path from the command (first token, handling "node /path" etc.)
-        const scriptPath = extractScriptPath(hook.command);
+        const scriptPath = extractScriptPath(hook.command, projectRoot);
         if (scriptPath) {
           if (!existsSync(scriptPath)) {
             add(
@@ -250,8 +262,12 @@ export function lintHooksBlock(hooksBlock: Record<string, any>): LintResult {
  *   "npx prettier --write ..."     → null (npx invocations are not checked)
  *   "bash -c '...'"                → null
  */
-export function extractScriptPath(command: string): string | null {
+export function extractScriptPath(command: string, projectRoot?: string): string | null {
   const trimmed = command.trim();
+
+  // "$CLAUDE_PROJECT_DIR/path/to/script.sh", with or without node, when the project is known
+  const inProject = trimmed.match(/^(?:node\s+)?"\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})\/([^"$`\\]+)"/);
+  if (projectRoot && inProject?.[1]) return join(projectRoot, inProject[1]);
 
   // node /path/to/script.js [args]
   const nodeMatch = trimmed.match(/^node\s+(\S+)/);

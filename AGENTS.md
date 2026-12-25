@@ -6,7 +6,7 @@
 
 Hooksmith owns one part of an agent's harness: the lifecycle **hooks** in Claude Code's `.claude/settings.json`
 (and a plugin's `hooks/hooks.json`). It generates a correct hooks block for a project, lints an existing one against
-today's 33 hook events and 5 handler types, and fire-tests each hook with the JSON event Claude Code would send,
+the hook events in `VALID_EVENTS` (`src/linter.ts`) and 5 handler types, and fire-tests each hook with the JSON event Claude Code would send,
 locally or inside an E2B microVM.
 
 ## Tools and how to call them
@@ -31,15 +31,15 @@ locally or inside an E2B microVM.
 ```
 identity/        SOUL, BRAND, HEARTBEAT, MEMORY, LEARNINGS (who hooksmith is, what it learned)
 src/             generator.ts, linter.ts, fire-test.ts, verify.ts, recall.ts, cli.ts, mcp-server.ts, run-log.ts
-catalog/         recipes.json, the named hook recipes the generator emits
+catalog/         recipes.json, a description of each recipe (the generator uses its own copy in src/generator.ts)
 skills/          the three skills
 hooks/           settings-guard.mjs and hooks.json (the plugin's hooks)
 evals/           eval.ts, golden tasks that gate every pull request
-tests/           fire-test and settings-guard tests
+tests/           the unit tests
 scripts/         mcp-smoke.mjs (MCP end to end), event-drift.mjs (the nightly improvement signal)
-.claude/         settings.json (hooksmith's own hooks), agents/ (the two personas)
+.claude/         settings.json (hooksmith's own hooks), hooks/ (two guards and their test), agents/ (the two personas)
 .claude-plugin/  plugin.json and marketplace.json
-dsip.json        the self-improvement contract (honest level L2)
+dsip.json        the self-improvement contract
 ```
 
 ## Key concepts
@@ -52,9 +52,10 @@ dsip.json        the self-improvement contract (honest level L2)
 ## Working on hooksmith
 
 1. `pnpm install && pnpm build`
-2. `pnpm test && pnpm eval` must pass (CI runs both on every pull request, plus `node scripts/mcp-smoke.mjs`).
+2. `pnpm build && pnpm test && node scripts/mcp-smoke.mjs` must pass; CI runs all three on every pull request.
+   `pnpm test` already includes the evals; `pnpm eval` runs them alone. Build first: the MCP check runs `dist/`.
 3. Lint and fire hooksmith's own hooks after touching them:
-   `node dist/src/cli.js lint .claude/settings.json && node dist/src/cli.js test --settings=.claude/settings.json`
+   `node dist/src/cli.js lint .claude/settings.json && node dist/src/cli.js lint hooks/hooks.json && node dist/src/cli.js test --settings=.claude/settings.json`
 4. New hook events: add them to `VALID_EVENTS` in `src/linter.ts` and to the list in `hooks/settings-guard.mjs`
    (a test keeps the two equal), with one eval case each.
 
@@ -62,6 +63,15 @@ dsip.json        the self-improvement contract (honest level L2)
 
 - Do not rewrite a project's existing hooks unasked: report violations, let the owner merge the fix.
 - Do not run `hooksmith verify` in a loop or in CI with a logged-in Claude: it starts a real session.
-- Do not write absolute home paths into hook commands; use `$CLAUDE_PROJECT_DIR` or `${CLAUDE_PLUGIN_ROOT}`.
+- Do not write absolute home paths into hook commands; use `"$CLAUDE_PROJECT_DIR/..."` or `"${CLAUDE_PLUGIN_ROOT}/..."`.
+  `hooksmith generate` and `hook_generate` print the first form.
 - Do not print or commit keys. E2B reads `E2B_API_KEY` from the environment only.
 - Do not merge from the improvement loop; it opens issues, a person merges.
+
+## Where the harness is
+
+- `.claude/settings.json` wires hooksmith's own hooks. `hooks/hooks.json` is what the plugin ships.
+- `.claude/hooks/block-dangerous-commands.cjs` refuses risky shell commands; `.claude/hooks/protect-secrets.cjs` refuses
+  common ways to reach secret files. Both match known patterns only, and let a call through if they fail, so a call that passes
+  is not proven safe. After you change either, run `node --test .claude/hooks/check-guards.mjs`; CI runs it too.
+- `.claude/agents/` holds the two sub-agents, which the plugin also ships. The skills are in `skills/`.

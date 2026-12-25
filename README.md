@@ -24,7 +24,7 @@ _Hooksmith is part of an agent-native play for agent-native systems that can eve
 <!-- fleet:header:end -->
 
 Hooksmith owns the `hooks` key inside Claude Code's `.claude/settings.json`. It generates that block for a project
-by type, lints an existing one against the 33 hook events and 5 handler types Claude Code has today, and fire-tests
+by type, lints an existing one against the hook events and 5 handler types it knows, and fire-tests
 each hook with the event Claude Code would send, so you see whether a guard really blocks. It is for anyone who
 writes hooks for a coding agent, or runs hook scripts they did not write: those can run inside an E2B microVM.
 
@@ -102,7 +102,7 @@ node dist/src/cli.js generate . --project-type=node      # a hooks block on stdo
 node dist/src/cli.js lint .claude/settings.json          # ✓ hooks block: 0 violations
 node dist/src/cli.js test "echo no >&2; exit 2" --expect=block
 # fire-test: decision=block exit=2 (29 ms, local)
-node dist/src/cli.js test --settings=.claude/settings.json   # fires hooksmith's own 4 hooks once
+node dist/src/cli.js test --settings=.claude/settings.json   # fires hooksmith's own 6 hooks once
 node dist/src/cli.js recall "timeout seconds"            # searches its memory and lessons
 ```
 
@@ -154,7 +154,7 @@ edits a hooks file and breaks it, the guard reports the errors back at once (the
 
 | Code                    | Severity | Description                                                        |
 |-------------------------|----------|--------------------------------------------------------------------|
-| UNKNOWN_EVENT           | error    | Event name not one of the 33 Claude Code fires (typo?)             |
+| UNKNOWN_EVENT           | error    | Event name not in `VALID_EVENTS`: a typo, or newer than hooksmith  |
 | MISSING_HOOKS_ARRAY     | error    | HookMatcher missing `hooks` key                                    |
 | EMPTY_HOOKS_ARRAY       | warning  | Hooks array is empty (matcher does nothing)                        |
 | INVALID_HOOK_TYPE       | error    | Type is not `command`, `http`, `mcp_tool`, `prompt` or `agent`     |

@@ -16,7 +16,7 @@ const EVENTS = new Set([
   "SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "TeammateIdle", "Notification",
   "MessageDisplay", "InstructionsLoaded", "ConfigChange", "CwdChanged", "DirectoryAdded", "FileChanged",
   "WorktreeCreate", "WorktreeRemove", "PreCompact", "PostCompact", "PreModelSwitch", "PostModelSwitch",
-  "Elicitation", "ElicitationResult", "SessionEnd",
+  "Elicitation", "ElicitationResult", "SessionEnd", "PreSkillShellCommand", "Interrupt",
 ]);
 
 const HOOK_FILE = /(^|[\\/])(settings(\.local)?\.json|hooks\.json)$/;
