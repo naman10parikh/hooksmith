@@ -57,7 +57,13 @@ function printResult(label: string, r: FireTestResult): void {
 }
 
 async function runTest(): Promise<number> {
-  const sandbox = flag("sandbox") === "e2b" ? "e2b" : "local";
+  const asked = flag("sandbox") ?? "local";
+  // Refuse a choice we cannot read: falling back to local would run an untrusted hook on this machine.
+  if (args.includes("--sandbox") || !["local", "e2b"].includes(asked)) {
+    process.stderr.write("hooksmith test: use --sandbox=local or --sandbox=e2b; nothing was run\n");
+    return 2;
+  }
+  const sandbox = asked === "e2b" ? "e2b" : "local";
   const cwd = flag("cwd");
   const settingsPath = flag("settings");
   if (settingsPath) {

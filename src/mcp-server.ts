@@ -122,6 +122,7 @@ async function handleHookTest(params: Record<string, unknown>): Promise<{ conten
   if (params["toolInput"] && typeof params["toolInput"] === "object") input.toolInput = params["toolInput"] as Record<string, unknown>;
   if (typeof params["cwd"] === "string") input.cwd = params["cwd"];
   if (params["sandbox"] === "e2b") input.sandbox = "e2b";
+  else if (params["sandbox"] != null && params["sandbox"] !== "local") throw new Error('sandbox must be "local" or "e2b"; nothing was run');
   const r = await fireTest(input);
   return { content: [{ type: "text", text: JSON.stringify(r, null, 2) }] };
 }
@@ -277,7 +278,13 @@ rl.on("line", (line) => {
     return;
   }
 
-  const out = dispatch(req);
+  let out: string;
+  try {
+    out = dispatch(req);
+  } catch (err) {
+    // One bad call must not take the server down with it.
+    out = respondError(req.id, -32603, err instanceof Error ? err.message : String(err));
+  }
   if (out) {
     process.stdout.write(out + "\n");
   }

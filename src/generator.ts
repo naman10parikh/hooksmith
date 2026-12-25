@@ -109,7 +109,8 @@ function buildRecipes(hooksDir: string): Record<RecipeId, HookMatcher[]> {
         hooks: [
           {
             type: "command",
-            command: `npx prettier --write "$CLAUDE_TOOL_INPUT_FILE_PATH" 2>/dev/null || true`,
+            // The file path arrives in the JSON on stdin; Claude Code sets no variable for it.
+            command: `f=$(node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).tool_input.file_path") && npx prettier --write "$f" 2>/dev/null || true`,
           },
         ],
       },
