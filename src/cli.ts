@@ -63,6 +63,12 @@ async function runTest(): Promise<number> {
     process.stderr.write("hooksmith test: use --sandbox=local or --sandbox=e2b; nothing was run\n");
     return 2;
   }
+  // Refuse "--expect block" too: the value would join the hook command and the check would be skipped.
+  const bare = args.find((a) => /^--(event|tool|input|expect|timeout|cwd|settings)$/.test(a));
+  if (bare) {
+    process.stderr.write(`hooksmith test: write ${bare}=<value>, with an equals sign; nothing was run\n`);
+    return 2;
+  }
   const sandbox = asked === "e2b" ? "e2b" : "local";
   const cwd = flag("cwd");
   const settingsPath = flag("settings");
@@ -74,7 +80,7 @@ async function runTest(): Promise<number> {
         for (const h of m.hooks ?? []) {
           if (h.type !== "command" || typeof h.command !== "string") continue;
           const tool = (m.matcher ?? "").split("|")[0];
-          const r = await fireTest({ command: h.command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd() });
+          const r = await fireTest({ command: h.command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd(), ...(typeof h.timeout === "number" && h.timeout > 0 ? { timeoutSec: h.timeout } : {}) });
           printResult(`${event}${m.matcher ? ` [${m.matcher}]` : ""}`, r);
           if (!r.ok) failures++;
         }
@@ -110,18 +116,31 @@ async function runTest(): Promise<number> {
 // ── generate ───────────────────────────────────────────────────────────────
 
 if (sub === "generate") {
-  const projectRoot = resolve(args[1] ?? ".");
+  // The project root is optional: a flag in its place is not a folder.
+  const projectRoot = resolve(args[1] && !args[1].startsWith("--") ? args[1] : ".");
   const detectedType = detectProjectType(projectRoot);
 
+  // Both --name=value and --name value work; a flag without a value is refused, not ignored.
+  const option = (name: string): string | undefined => {
+    const at = args.indexOf(`--${name}`);
+    if (at < 0) return flag(name);
+    const value = args[at + 1];
+    return value && !value.startsWith("--") ? value : "";
+  };
+  const typeFlag = option("project-type");
+  const recipesFlag = option("recipes");
+  if (typeFlag === "" || recipesFlag === "") {
+    process.stderr.write("hooksmith generate: --project-type and --recipes each need a value; nothing was generated\n");
+    process.exit(2);
+  }
+
   // Allow --project-type override
-  const typeFlag = args.find((a) => a.startsWith("--project-type="));
-  const projectType = (typeFlag?.split("=")[1] ?? detectedType) as
+  const projectType = (typeFlag ?? detectedType) as
     GenerateOptions["projectType"];
 
   // Allow --recipes override
-  const recipesFlag = args.find((a) => a.startsWith("--recipes="));
   const recipes = recipesFlag
-    ? (recipesFlag.split("=")[1]?.split(",") as RecipeId[])
+    ? (recipesFlag.split(",") as RecipeId[])
     : (["all"] as ["all"]);
 
   const block = generateHooksBlock({ projectType, recipes });
