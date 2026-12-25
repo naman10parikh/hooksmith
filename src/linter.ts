@@ -269,21 +269,17 @@ export function extractScriptPath(command: string, projectRoot?: string): string
   const inProject = trimmed.match(/^(?:node\s+)?"\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})\/([^"$`\\]+)"/);
   if (projectRoot && inProject?.[1]) return join(projectRoot, inProject[1]);
 
-  // node /path/to/script.js [args]
-  const nodeMatch = trimmed.match(/^node\s+(\S+)/);
-  if (nodeMatch) {
-    const p = nodeMatch[1];
-    return p && p.startsWith("/") ? p : null;
-  }
+  // node /path/to/script.js [args], or an absolute path directly (shell script)
+  return literalPath(trimmed.replace(/^node\s+/, ""));
+}
 
-  // Absolute path directly (shell script)
-  const directMatch = trimmed.match(/^(\/\S+)/);
-  if (directMatch) {
-    // Strip any trailing args — path ends at first space
-    return directMatch[1] ?? null;
-  }
-
-  return null;
+/**
+ * The absolute path `text` starts with, read as the shell reads it: it ends at a space or an operator such as ";",
+ * and "\ " is a space inside it. Null when the shell would expand or unquote it first, so it cannot be checked here.
+ */
+function literalPath(text: string): string | null {
+  const word = text.match(/^\/(?:\\.|[^\s\\;&|<>()])+/)?.[0];
+  return word && !/["'`$*?]/.test(word) ? word.replace(/\\(.)/g, "$1") : null;
 }
 
 // ── Formatter ─────────────────────────────────────────────────────────────

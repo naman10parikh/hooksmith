@@ -20,6 +20,8 @@ const EVENTS = new Set([
 ]);
 
 const HOOK_FILE = /(^|[\\/])(settings(\.local)?\.json|hooks\.json)$/;
+// An editor's own settings: comments are allowed there, and Claude Code never reads hooks from it.
+const EDITOR_FILE = /(^|[\\/])\.(vscode|zed)[\\/]settings\.json$/;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let raw = "";
@@ -30,7 +32,7 @@ try {
 } catch {
   process.exit(0); // not a tool event; nothing to check
 }
-if (!HOOK_FILE.test(file) || !existsSync(file)) process.exit(0);
+if (!HOOK_FILE.test(file) || EDITOR_FILE.test(file) || !existsSync(file)) process.exit(0);
 
 let settings;
 try {
@@ -45,8 +47,8 @@ if (!block || typeof block !== "object") process.exit(0);
 let problems = [];
 const linter = join(root, "dist/src/linter.js");
 if (existsSync(linter)) {
-  const { lintHooksBlock } = await import(pathToFileURL(linter).href);
-  problems = lintHooksBlock(block).violations
+  const { lintHooksBlock, projectRootOf } = await import(pathToFileURL(linter).href);
+  problems = lintHooksBlock(block, projectRootOf?.(file)).violations // an older dist/ has no projectRootOf
     .filter((v) => v.severity === "error")
     .map((v) => `${v.code} at ${v.path}: ${v.message}`);
   const { appendRunLog } = await import(pathToFileURL(join(root, "dist/src/run-log.js")).href);

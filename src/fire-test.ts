@@ -67,7 +67,7 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
 }
 
 /** Decode a hook's decision from its exit code and output, following the Claude Code hooks reference. */
-export function decodeDecision(exitCode: number | null, stdout: string, stderr: string): { decision: Decision; reason: string } {
+export function decodeDecision(exitCode: number | null, stdout: string, stderr: string, event?: string): { decision: Decision; reason: string } {
   if (exitCode === 2) return { decision: "block", reason: stderr.trim() || "exit code 2" };
   const text = stdout.trim();
   let lastJson = text
@@ -87,6 +87,11 @@ export function decodeDecision(exitCode: number | null, stdout: string, stderr: 
       if (pd === "allow" || pd === "deny" || pd === "ask" || pd === "defer") {
         return { decision: pd, reason: String(specific.permissionDecisionReason ?? "") };
       }
+      if (event === "PermissionRequest") {
+        const request = specific.decision as { behavior?: unknown; message?: unknown } | null | undefined;
+        const behavior = request?.behavior;
+        if (behavior === "allow" || behavior === "deny") return { decision: behavior, reason: String(request?.message ?? "") };
+      }
       if (out.decision === "block") return { decision: "block", reason: String(out.reason ?? "") };
       if (out.continue === false) return { decision: "block", reason: String(out.stopReason ?? "continue: false") };
     } catch {
@@ -103,7 +108,7 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
     cwd,
     input: JSON.stringify(payload),
     encoding: "utf8",
-    timeout: (input.timeoutSec ?? 30) * 1000,
+    timeout: Math.ceil((input.timeoutSec ?? 30) * 1000), // spawnSync refuses a fraction of a millisecond
     env: { ...process.env, CLAUDE_PROJECT_DIR: cwd },
   });
   const stdout = r.stdout ?? "";
@@ -112,7 +117,7 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
   return {
     ok: !timedOut,
     exitCode: r.status,
-    ...decodeDecision(r.status, stdout, stderr),
+    ...decodeDecision(r.status, stdout, stderr, input.event),
     stdout,
     stderr,
     durationMs: Date.now() - started,
@@ -122,7 +127,7 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
 }
 
 /** Files the command names, as [path on this machine, path in the VM]; the command is rewritten to match. */
-function stageFiles(command: string, cwd: string): { files: [string, string][]; vmCommand: string } {
+export function stageFiles(command: string, cwd: string): { files: [string, string][]; vmCommand: string } {
   const files: [string, string][] = [];
   let vmCommand = command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, "/home/user/project");
   for (const raw of command.split(/\s+/)) {
@@ -130,10 +135,11 @@ function stageFiles(command: string, cwd: string): { files: [string, string][]; 
     if (!token || token.startsWith("-")) continue;
     const local = isAbsolute(token) ? token : resolve(cwd, token);
     if (!existsSync(local) || files.some(([l]) => l === local)) continue;
+    if (/^\/((usr\/)?s?bin|dev)\//.test(local)) continue; // the VM has its own /bin/sh, /usr/bin/env, /dev/null and so on
     const rel = relative(cwd, local);
     const inProject = !rel.startsWith("..") && !isAbsolute(rel);
     const vmPath = inProject ? `/home/user/project/${rel}` : `/home/user/hook/${basename(local)}`;
-    files.push([local, vmPath]);
+    if (rel) files.push([local, vmPath]); // the project folder itself is made in the VM; any other folder still fails with a read error
     if (isAbsolute(token)) vmCommand = vmCommand.split(token).join(vmPath);
   }
   return { files, vmCommand };
@@ -184,7 +190,7 @@ async function runE2B(input: FireTestInput, cwd: string, payload: Record<string,
     return {
       ok: true,
       exitCode,
-      ...decodeDecision(exitCode, stdout, stderr),
+      ...decodeDecision(exitCode, stdout, stderr, input.event),
       stdout,
       stderr,
       durationMs: Date.now() - started,

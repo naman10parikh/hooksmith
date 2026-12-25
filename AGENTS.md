@@ -61,6 +61,7 @@ dsip.json        the self-improvement contract
 
 ## What not to do
 
+- Do not delete a folder you did not make. Put scratch files in a new folder from `mktemp -d`, because other sessions share `$TMPDIR`.
 - Do not rewrite a project's existing hooks unasked: report violations, let the owner merge the fix.
 - Do not run `hooksmith verify` in a loop or in CI with a logged-in Claude: it starts a real session.
 - Do not write absolute home paths into hook commands; use `"$CLAUDE_PROJECT_DIR/..."` or `"${CLAUDE_PLUGIN_ROOT}/..."`.

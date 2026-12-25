@@ -116,10 +116,17 @@ const TOOLS = [
 ];
 
 async function handleHookTest(params: Record<string, unknown>): Promise<{ content: Array<{ type: "text"; text: string }> }> {
-  const input: FireTestInput = { command: String(params["command"] ?? "") };
+  const command = params["command"];
+  if (typeof command !== "string" || command.trim() === "") throw new Error("command must be a non-empty string; nothing was run");
+  const input: FireTestInput = { command };
   if (typeof params["event"] === "string") input.event = params["event"];
   if (typeof params["toolName"] === "string") input.toolName = params["toolName"];
-  if (params["toolInput"] && typeof params["toolInput"] === "object") input.toolInput = params["toolInput"] as Record<string, unknown>;
+  const toolInput = params["toolInput"];
+  if (toolInput != null) {
+    // Refuse what we cannot read: firing the default input instead would report on a case nobody asked for.
+    if (typeof toolInput !== "object" || Array.isArray(toolInput)) throw new Error("toolInput must be a JSON object; nothing was run");
+    input.toolInput = toolInput as Record<string, unknown>;
+  }
   if (typeof params["cwd"] === "string") input.cwd = params["cwd"];
   if (params["sandbox"] === "e2b") input.sandbox = "e2b";
   else if (params["sandbox"] != null && params["sandbox"] !== "local") throw new Error('sandbox must be "local" or "e2b"; nothing was run');
