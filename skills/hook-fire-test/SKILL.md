@@ -23,6 +23,10 @@ Use when:
    ```
    Exit code 0 means it decided as expected; 1 means it did not (or timed out).
 
+   A guard that is active in this session can refuse the line above, because the sample holds the words it looks for.
+   If the refusal names the hook you are testing, that is your proof that it blocks: go on to step 2. If it names
+   another guard, do not retry it another way: add the case to the repository's own tests.
+
 2. **Fire the same hook with a case it must allow** (`--expect=pass` or `--expect=allow`).
    A guard that blocks everything is as broken as one that blocks nothing.
 

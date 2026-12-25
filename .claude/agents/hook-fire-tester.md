@@ -32,6 +32,9 @@ whatever the linter says.
    npx -y -p github:naman10parikh/hooksmith hooksmith test "<hook command>" \
      --input='{"command":"ls"}' --expect=pass
    ```
+   A guard that is active in this session can refuse the first line, because the sample holds the words it looks for.
+   If the refusal names the hook you are testing, record it as a block that worked. If it names another guard, do
+   not retry it another way: write the case in the report as one for the repository's own tests.
 4. For a script you do not trust, add `--sandbox=e2b` (needs `E2B_API_KEY`): the files the
    command names are uploaded to a fresh microVM, the hook runs there, and the VM is killed.
 5. Write the report (below). Do not edit any settings file.
