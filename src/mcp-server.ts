@@ -114,9 +114,19 @@ const TOOLS = [
   },
 ];
 
+/** Refuse an argument we would not read: a mistyped "sandbox" would run an untrusted hook here, and a mistyped "settingsPath" would lint another file. */
+function checkArguments(toolName: string, params: Record<string, unknown>): void {
+  const known = new Map<string, { type: string }>(Object.entries(TOOLS.find((t) => t.name === toolName)?.inputSchema.properties ?? {}));
+  for (const [key, value] of Object.entries(params)) {
+    if (!known.has(key)) throw new Error(`unknown argument "${key}": ${toolName} takes ${[...known.keys()].join(", ")}; nothing was run`);
+    if (known.get(key)?.type === "string" && value != null && typeof value !== "string") throw new Error(`${key} must be a string; nothing was run`);
+  }
+}
+
 async function handleHookTest(params: Record<string, unknown>): Promise<{ content: Array<{ type: "text"; text: string }> }> {
   const command = params["command"];
   if (typeof command !== "string" || command.trim() === "") throw new Error("command must be a non-empty string; nothing was run");
+  checkArguments("hook_test", params);
   const input: FireTestInput = { command };
   if (typeof params["event"] === "string") input.event = params["event"];
   if (typeof params["toolName"] === "string") input.toolName = params["toolName"];
@@ -138,6 +148,7 @@ async function handleHookTest(params: Record<string, unknown>): Promise<{ conten
 function handleHookGenerate(
   params: Record<string, unknown>,
 ): { content: Array<{ type: "text"; text: string }> } {
+  checkArguments("hook_generate", params);
   const projectRoot = resolve(String(params["projectRoot"] ?? "."));
   const detectedType = detectProjectType(projectRoot);
   const projectType =
@@ -169,6 +180,7 @@ function handleHookGenerate(
 function handleHookLint(
   params: Record<string, unknown>,
 ): { content: Array<{ type: "text"; text: string }> } {
+  checkArguments("hook_lint", params);
   const settingsPath = resolve(String(params["settingsPath"] ?? ".claude/settings.json"));
 
   let settings: Record<string, unknown>;

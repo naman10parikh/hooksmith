@@ -36,7 +36,7 @@ Use when:
    ```
 
 4. **Untrusted script? Run it in a microVM.** Add `--sandbox=e2b` with `E2B_API_KEY` set. The files
-   the command names are uploaded to a fresh E2B Firecracker VM, the hook runs there with the same
+   the command names are uploaded to a fresh E2B Firecracker VM (a file named through `~` or `$HOME` is not, and then nothing runs), the hook runs there with the same
    JSON on stdin, and the VM is killed afterwards. The result adds `coldStartMs`.
 
 5. **Record what you saw.** Each run appends one line to hooksmith's `logs/run-log.jsonl`
@@ -45,9 +45,13 @@ Use when:
 ## How decisions are read
 
 The same rules Claude Code uses: exit code 2 blocks (stderr is the reason);
-`hookSpecificOutput.permissionDecision` of `allow`, `deny`, `ask` or `defer` in the last JSON line of
-stdout wins; `"decision": "block"` or `"continue": false` blocks; any other exit code is a
+`hookSpecificOutput.permissionDecision` of `allow`, `deny`, `ask` or `defer` decides;
+`"decision": "block"` or `"continue": false` blocks; any other exit code is a
 non-blocking error, so the decision is `pass`.
+
+A reply counts only when it is one JSON object and all that the hook prints, and `hookSpecificOutput` only when
+its `hookEventName` is the event. Otherwise Claude Code goes on, so the decision is `pass` and the reason says why.
+At an event that only tells the hook what happened, such as `SessionStart`, exit code 2 is a `pass` too.
 
 ## Output
 

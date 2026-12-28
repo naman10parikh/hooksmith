@@ -9,7 +9,9 @@
 
 import { spawnSync } from "child_process";
 import { existsSync, readFileSync } from "fs";
-import { basename, dirname, isAbsolute, relative, resolve } from "path";
+import { homedir } from "os";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
+import { SHELL_WORD, unquote, VALID_EVENTS } from "./linter.js";
 import { appendRunLog } from "./run-log.js";
 
 export type Decision = "block" | "deny" | "ask" | "allow" | "defer" | "pass";
@@ -66,41 +68,52 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
   return payload;
 }
 
+/** Events that only tell a hook what happened. By Claude Code's own description of each, an exit code 2 there shows stderr and stops nothing. */
+const CANNOT_STOP = new Set([
+  "Setup", "SessionStart", "PermissionDenied", "StopFailure", "SubagentStart", "Notification", "MessageDisplay", "InstructionsLoaded",
+  "CwdChanged", "DirectoryAdded", "FileChanged", "WorktreeRemove", "PostCompact", "PostModelSwitch", "SessionEnd", "Interrupt",
+]);
+/** Events where a reply may hold a permissionDecision. */
+const ASKS_PERMISSION = new Set(["PreToolUse", "PreModelSwitch", "PreSkillShellCommand"]);
+
 /** Decode a hook's decision from its exit code and output, following the Claude Code hooks reference. */
-export function decodeDecision(exitCode: number | null, stdout: string, stderr: string, event?: string): { decision: Decision; reason: string } {
-  if (exitCode === 2) return { decision: "block", reason: stderr.trim() || "exit code 2" };
+export function decodeDecision(exitCode: number | null, stdout: string, stderr: string, event = "PreToolUse"): { decision: Decision; reason: string } {
+  const noStop = `a hook cannot stop ${event}`;
+  if (exitCode === 2) {
+    const said = stderr.trim() || "exit code 2";
+    if (CANNOT_STOP.has(event)) return { decision: "pass", reason: `${noStop}: ${said}` };
+    return { decision: "block", reason: event.startsWith("PostToolUse") ? `${said} (told to Claude; the tool has already run)` : said };
+  }
   // Claude Code reads the reply only of a hook that exits 0: a guard that prints "deny" and then fails stops nothing.
   if (exitCode !== 0) return { decision: "pass", reason: exitCode === null ? "" : `non-blocking error (exit ${exitCode})` };
+  // The reply counts only when it is all the hook prints: after a log line, Claude Code reads the whole output as plain text.
   const text = stdout.trim();
-  let lastJson = text
-    .split("\n")
-    .reverse()
-    .find((l) => l.trim().startsWith("{"));
+  let out: Record<string, unknown>;
   try {
-    if (text.startsWith("{") && JSON.parse(text)) lastJson = text; // one JSON object may span several lines
+    out = JSON.parse(text.startsWith("{") ? text : "{}") as Record<string, unknown>;
   } catch {
-    // Intentionally silent: stdout is not one JSON object, so the last JSON line is used.
+    return { decision: "pass", reason: "the output is not one JSON object, so Claude Code reads no decision from it" };
   }
-  if (lastJson) {
-    try {
-      const out = JSON.parse(lastJson) as Record<string, unknown>;
-      const specific = (out.hookSpecificOutput ?? {}) as Record<string, unknown>;
-      const pd = specific.permissionDecision;
-      if (pd === "allow" || pd === "deny" || pd === "ask" || pd === "defer") {
-        return { decision: pd, reason: String(specific.permissionDecisionReason ?? "") };
-      }
-      if (event === "PermissionRequest") {
-        const request = specific.decision as { behavior?: unknown; message?: unknown } | null | undefined;
-        const behavior = request?.behavior;
-        if (behavior === "allow" || behavior === "deny") return { decision: behavior, reason: String(request?.message ?? "") };
-      }
-      if (out.decision === "block") return { decision: "block", reason: String(out.reason ?? "") };
-      if (out.continue === false) return { decision: "block", reason: String(out.stopReason ?? "continue: false") };
-    } catch {
-      // Intentionally silent: plain-text stdout is allowed and simply carries no decision.
-    }
+  if (!text.startsWith("{") && /^\s*\{[^]*"(?:permissionDecision|decision|continue)"/m.test(text)) {
+    return { decision: "pass", reason: "other text stands before the JSON, so Claude Code reads no decision from it" };
   }
-  return { decision: "pass", reason: "" };
+  if (out.continue === false) return { decision: "block", reason: String(out.stopReason ?? "continue: false") };
+
+  const specific = (out.hookSpecificOutput ?? {}) as Record<string, unknown>;
+  const named = specific.hookEventName === event;
+  const pd = specific.permissionDecision;
+  if (named && ASKS_PERMISSION.has(event) && (pd === "allow" || pd === "deny" || pd === "ask" || pd === "defer")) {
+    return { decision: pd, reason: String(specific.permissionDecisionReason ?? "") };
+  }
+  if (named && event === "PermissionRequest") {
+    const request = specific.decision as { behavior?: unknown; message?: unknown } | null | undefined;
+    const behavior = request?.behavior;
+    if (behavior === "allow" || behavior === "deny") return { decision: behavior, reason: String(request?.message ?? "") };
+  }
+  if (out.decision === "block") return { decision: CANNOT_STOP.has(event) ? "pass" : "block", reason: CANNOT_STOP.has(event) ? noStop : String(out.reason ?? "") };
+  if (out.decision === "approve" && event === "PreToolUse") return { decision: "allow", reason: String(out.reason ?? "") }; // the old name for allow
+  const ignored = !named && (pd !== undefined || specific.decision !== undefined);
+  return { decision: "pass", reason: ignored ? `Claude Code ignores this hookSpecificOutput: it needs "hookEventName": "${event}"` : "" };
 }
 
 function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unknown>): FireTestResult {
@@ -131,17 +144,13 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
   };
 }
 
-/** One word of a shell command: quotes and "\ " hold it together; a space or an operator such as ";" ends it. */
-const SHELL_WORD = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()])+/g;
-
-/** The word without its quotes and escapes, as the shell passes it on. */
-const unquote = (word: string): string =>
-  word.replace(/\\(.)|"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, escaped?: string, double?: string, single?: string) =>
-    escaped ?? double?.replace(/\\(["\\$`])/g, "$1") ?? single ?? "");
-
-/** Files the command names, as [path on this machine, path in the VM]; the command is rewritten to match. */
-export function stageFiles(command: string, cwd: string): { files: [string, string][]; vmCommand: string } {
+/**
+ * Files the command names, as [path on this machine, path in the VM]; the command is rewritten to match.
+ * `inHome` holds the files named through `~` or `$HOME`, which are not uploaded: the home folder is private.
+ */
+export function stageFiles(command: string, cwd: string): { files: [string, string][]; vmCommand: string; inHome: string[] } {
   const files: [string, string][] = [];
+  const inHome: string[] = [];
   let vmCommand = command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, "/home/user/project");
   const outside: string[] = []; // folders outside the project; each gets its own in the VM, so same-named scripts stay apart
   const words = new Set(command.match(SHELL_WORD));
@@ -149,9 +158,11 @@ export function stageFiles(command: string, cwd: string): { files: [string, stri
     const word = unquote(raw);
     const token = word.replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, cwd);
     if (!token || token.startsWith("-")) continue;
+    const fromHome = token.match(/^(?:~|\$HOME|\$\{HOME\})\/(.+)/)?.[1];
+    if (fromHome && existsSync(join(homedir(), fromHome))) inHome.push(word);
     const local = isAbsolute(token) ? token : resolve(cwd, token);
     if (!existsSync(local)) {
-      if (/\s/.test(word)) word.match(SHELL_WORD)?.forEach((w) => words.add(w)); // sh -c '...' holds a command of its own
+      if (/[\s"']/.test(word)) word.match(SHELL_WORD)?.forEach((w) => words.add(w)); // sh -c '...' holds a command of its own
       continue;
     }
     if (/^\/((usr\/)?s?bin|dev)\//.test(local)) continue; // the VM has its own /bin/sh, /usr/bin/env, /dev/null and so on
@@ -164,7 +175,7 @@ export function stageFiles(command: string, cwd: string): { files: [string, stri
     const quote = raw === token ? "" : raw.startsWith('"') ? '"' : "'";
     if (isAbsolute(token)) vmCommand = vmCommand.split(raw).join(quote + vmPath + quote);
   }
-  return { files, vmCommand };
+  return { files, vmCommand, inHome };
 }
 
 interface E2BSandbox {
@@ -179,6 +190,9 @@ async function runE2B(input: FireTestInput, cwd: string, payload: Record<string,
   const fail = (error: string): FireTestResult => ({
     ok: false, exitCode: null, decision: "pass", reason: "", stdout: "", stderr: "", durationMs: Date.now() - started, sandbox: "e2b", error,
   });
+  const { files, vmCommand, inHome } = stageFiles(input.command, cwd);
+  // In the VM the script would be missing, and a missing guard reads as a pass.
+  if (inHome.length > 0) return fail(`${inHome.join(", ")} is in your home folder, which is not uploaded; nothing was run. To upload that file, write its full path`);
   if (!process.env.E2B_API_KEY) return fail("E2B_API_KEY is not set");
   let Sandbox: { create(opts: { timeoutMs: number }): Promise<E2BSandbox> };
   try {
@@ -187,7 +201,6 @@ async function runE2B(input: FireTestInput, cwd: string, payload: Record<string,
   } catch {
     return fail("the optional `e2b` package is not installed (npm install e2b)");
   }
-  const { files, vmCommand } = stageFiles(input.command, cwd);
   let sbx: E2BSandbox | null = null;
   try {
     const t0 = Date.now();
@@ -230,6 +243,11 @@ async function runE2B(input: FireTestInput, cwd: string, payload: Record<string,
 export async function fireTest(input: FireTestInput): Promise<FireTestResult> {
   const cwd = resolve(input.cwd ?? process.cwd());
   const payload = buildPayload(input, cwd);
+  const event = String(payload.hook_event_name);
+  if (!VALID_EVENTS.has(event)) {
+    const error = `Claude Code has no event "${event}", so this hook would never run; nothing was run`;
+    return { ok: false, exitCode: null, decision: "pass", reason: "", stdout: "", stderr: "", durationMs: 0, sandbox: input.sandbox ?? "local", error };
+  }
   const result = input.sandbox === "e2b" ? await runE2B(input, cwd, payload) : runLocal(input, cwd, payload);
   appendRunLog("fire-test", {
     event: payload.hook_event_name,
