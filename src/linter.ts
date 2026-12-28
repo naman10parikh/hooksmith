@@ -88,6 +88,14 @@ const REQUIRED_FIELDS = new Map<unknown, string[]>([
 /** Claude Code's default hook timeout, in seconds. A larger value was almost always meant as milliseconds. */
 const DEFAULT_TIMEOUT_SECONDS = 600;
 
+/** One word of a shell command: quotes and "\ " hold it together; a space or an operator such as ";" ends it. */
+export const SHELL_WORD = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()])+/g;
+
+/** The word without its quotes and escapes, as the shell passes it on. */
+export const unquote = (word: string): string =>
+  word.replace(/\\(.)|"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, escaped?: string, double?: string, single?: string) =>
+    escaped ?? double?.replace(/\\(["\\$`])/g, "$1") ?? single ?? "");
+
 // ── Linter ─────────────────────────────────────────────────────────────────
 
 /** The project a settings file belongs to. None for the user-wide ~/.claude/ or a file outside a .claude/ folder. */
@@ -231,9 +239,8 @@ export function lintHooksBlock(hooksBlock: Record<string, any>, projectRoot?: st
               `${hookPath}.command`,
             );
           } else if (process.platform !== "win32") {
-            // Check executability (skip for .js scripts invoked via node)
-            const isNodeInvoked = hook.command.trim().startsWith("node ");
-            if (!isNodeInvoked) {
+            // Check executability (skip for a script that node, bash or another program reads)
+            if (!RUNNER.test(hook.command.trim())) {
               try {
                 accessSync(scriptPath, constants.X_OK);
               } catch {
@@ -259,32 +266,30 @@ export function lintHooksBlock(hooksBlock: Record<string, any>, projectRoot?: st
   };
 }
 
+/** A program that reads the script named after it, so the script itself need not be executable. */
+const RUNNER = /^(?:(?:\/usr\/bin\/env|\/bin|\/usr\/bin)[ /]+)?(?:node|bun|bash|sh|zsh|python3?|ruby|perl)\s+/;
+
 /**
  * Extracts the file-system path from a hook command string.
  * Handles:
  *   "/path/to/script.sh"           → "/path/to/script.sh"
  *   "node /path/to/script.js"      → "/path/to/script.js"
+ *   '"$CLAUDE_PROJECT_DIR"/x.sh'   → "<project>/x.sh", when the project is known
+ *   "bash ~/.claude/hooks/x.sh"    → "<home>/.claude/hooks/x.sh"
  *   "npx prettier --write ..."     → null (npx invocations are not checked)
  *   "bash -c '...'"                → null
  */
 export function extractScriptPath(command: string, projectRoot?: string): string | null {
-  const trimmed = command.trim();
-
-  // "$CLAUDE_PROJECT_DIR/path/to/script.sh", with or without node, when the project is known
-  const inProject = trimmed.match(/^(?:node\s+)?"\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})\/([^"$`\\]+)"/);
-  if (projectRoot && inProject?.[1]) return join(projectRoot, inProject[1]);
-
-  // node /path/to/script.js [args], or an absolute path directly (shell script)
-  return literalPath(trimmed.replace(/^node\s+/, ""));
-}
-
-/**
- * The absolute path `text` starts with, read as the shell reads it: it ends at a space or an operator such as ";",
- * and "\ " is a space inside it. Null when the shell would expand or unquote it first, so it cannot be checked here.
- */
-function literalPath(text: string): string | null {
-  const word = text.match(/^\/(?:\\.|[^\s\\;&|<>()])+/)?.[0];
-  return word && !/["'`$*?]/.test(word) ? word.replace(/\\(.)/g, "$1") : null;
+  const script = command.trim().replace(RUNNER, "");
+  const word = script.match(SHELL_WORD)?.[0] ?? "";
+  if (!script.startsWith(word)) return null;
+  // The one variable at the start that is known here; the shell would expand or unquote anything else first, so that is not checked.
+  const start = word.match(/^("?)(?:\$(CLAUDE_PROJECT_DIR|HOME)|\$\{(CLAUDE_PROJECT_DIR|HOME)\}|~)(?="?\/)/);
+  const rest = word.slice(start?.[0].length ?? 0);
+  if (/[$`*?]/.test(rest) || start?.[0] === '"~') return null;
+  if (!start) return unquote(word).startsWith("/") ? unquote(word) : null;
+  const folder = (start[2] ?? start[3]) === "CLAUDE_PROJECT_DIR" ? projectRoot : homedir();
+  return folder ? join(folder, unquote(`${start[1]}${rest}`)) : null;
 }
 
 // ── Formatter ─────────────────────────────────────────────────────────────

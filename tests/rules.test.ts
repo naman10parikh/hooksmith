@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
+import { homedir, tmpdir } from "os";
 import { dirname, join, relative, resolve } from "path";
 import { decodeDecision, fireTest, stageFiles } from "../src/fire-test.js";
-import { lintHooksBlock, VALID_EVENTS } from "../src/linter.js";
+import { lintHooksBlock, projectRootOf, VALID_EVENTS } from "../src/linter.js";
 
 // Rules that hold for every input, tried on generated ones. The seed is fixed, so a failure repeats; it prints its input.
 const N = 1000;
@@ -17,18 +17,25 @@ const TEXT = ["", " ", "log line", "deny", "null", "}", "привет", "مرح�
 const JUNK: unknown[] = [null, true, 0, -1, 0.5, 1e300, "", "x", "🙂", "constructor", "__proto__", [], [null], {}, { toString: 1 }];
 
 describe("a hook decides only as the Claude Code hooks reference says", () => {
-  const REPLIES: [unknown, string][] = [
-    ...["allow", "deny", "ask", "defer"].map((d): [unknown, string] => [{ hookSpecificOutput: { permissionDecision: d } }, d]),
-    [{ decision: "block", reason: null }, "block"], [{ continue: false }, "block"], [{}, "pass"],
-    [{ hookSpecificOutput: null }, "pass"], [{ decision: "approve", continue: "false" }, "pass"],
-  ];
-  it("exit 2 blocks, any other failure passes whatever was printed, and exit 0 is read from the reply", () => {
-    for (let i = 0; i < N; i++) {
-      const exit = pick([0, 0, 0, 1, 2, 3, 126, 127, 137, 255, -1, null]);
-      const [reply, says] = pick(REPLIES);
-      const stdout = pick([`${some(3, () => pick(TEXT)).join("\n")}\n${JSON.stringify(reply)}\r\n`, JSON.stringify(reply, null, 2)]);
-      const { decision } = decodeDecision(exit, stdout, pick(TEXT), pick([undefined, "PreToolUse", "PermissionRequest", "Stop", "🙂"]));
-      expect(decision, shown({ exit, stdout })).toBe(exit === 0 ? says : exit === 2 ? "block" : "pass");
+  // Events after which nothing can be stopped, and those where a permissionDecision counts, by Claude Code's own description of each
+  const TOLD = "Setup SessionStart PermissionDenied StopFailure SubagentStart Notification MessageDisplay InstructionsLoaded CwdChanged DirectoryAdded FileChanged WorktreeRemove PostCompact PostModelSwitch SessionEnd Interrupt".split(" ");
+  const ASKED = ["PreToolUse", "PreModelSwitch", "PreSkillShellCommand"];
+  it("a hook is said to stop something only when its exit code, its whole output, its event and the event it names all let it", () => {
+    for (let i = 0; i < N * 2; i++) {
+      const event = pick([...VALID_EVENTS, ...ASKED, ...ASKED, ...ASKED]);
+      const exit = pick([0, 0, 0, 0, 0, 1, 2, 3, 126, 127, 137, 255, -1, null]);
+      const [names, d] = [pick([event, event, event, undefined, "Stop", "pretooluse", null]), pick(["allow", "deny", "ask", "defer"])];
+      const [reply, says] = pick<[unknown, string]>([
+        [{ hookSpecificOutput: { hookEventName: names, permissionDecision: d } }, names === event && ASKED.includes(event) ? d : "pass"],
+        [{ hookSpecificOutput: { hookEventName: names, permissionDecision: "Deny" } }, "pass"],
+        [{ decision: "block", reason: null }, TOLD.includes(event) ? "pass" : "block"], [{ continue: false }, "block"], [{}, "pass"],
+        [{ hookSpecificOutput: null }, "pass"], [{ decision: "approve", continue: "false" }, event === "PreToolUse" ? "allow" : "pass"],
+      ]);
+      const [before, after] = pick([["", ""], ["", ""], [" \n", "\r\n"], [pick(TEXT), ""], ["", pick(TEXT)], [`${pick(TEXT)}\n`, `\n${pick(TEXT)}`], ["{}\n", ""]]);
+      const stdout = before + JSON.stringify(reply, null, pick([0, 2])) + after;
+      const whole = `${before}${after}`.trim() === "";
+      const { decision } = decodeDecision(exit, stdout, pick(TEXT), event);
+      expect(decision, shown({ event, exit, stdout })).toBe(exit === 0 ? (whole ? says : "pass") : exit === 2 && !TOLD.includes(event) ? "block" : "pass");
     }
   });
 
@@ -67,6 +74,28 @@ describe("the linter answers for any JSON, and calls only a well-formed block cl
 
   it.each([[{ Stop: [{ hooks: [null] }] }], [{ Stop: [{ hooks: [{ type: "constructor" }] }] }], [[]], [true]])("reports %j", (block) => {
     expect(lintHooksBlock(block as Record<string, unknown>).errorCount).toBe(1);
+  });
+});
+
+describe("a script that is missing is never called clean", () => {
+  const root = join(mkdtempSync(join(tmpdir(), "hooksmith-lint-")), "my project");
+  const NAMES = ["guard.sh", "my hooks/guard.sh", "привет 🙂.mjs", "it's.py"];
+  for (const f of NAMES) (mkdirSync(dirname(join(root, f)), { recursive: true }), writeFileSync(join(root, f), "", { mode: 0o755 }));
+  const escaped = (path: string): string => path.replace(/[ ']/g, "\\$&");
+
+  it("however the command spells its path", () => {
+    expect(projectRootOf(join(root, ".claude/settings.json"))).toBe(root);
+    for (let i = 0; i < N; i++) {
+      const there = rnd() < 0.5;
+      const rel = there ? pick(NAMES) : `${pick(["", "gone/", "my gone/"])}${pick(["x.sh", "é.mjs", "it's gone.py"])}`;
+      const project = pick(["$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}"]);
+      const home = pick(["$HOME", "${HOME}"]);
+      const inHome = relative(homedir(), join(root, rel));
+      const path = pick([`"${project}/${rel}"`, `"${project}"/${escaped(rel)}`, `${project}/${escaped(rel)}`, `"${project}"/"${rel}"`, `"${join(root, rel)}"`, escaped(join(root, rel)), `"${home}/${inHome}"`, `"${home}"/${escaped(inHome)}`, `~/${escaped(inHome)}`]);
+      const command = pick(["", "", "node ", "bash ", "sh ", "python3 ", "/usr/bin/env node ", "/bin/sh "]) + path + pick(["", " --flag", "; exit 0", " 2>/dev/null || true", "&&true"]);
+      const { violations } = lintHooksBlock({ PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: 5 }] }] }, root);
+      expect(violations.map((v) => v.code), shown(command)).toEqual(there ? [] : ["SCRIPT_NOT_FOUND"]);
+    }
   });
 });
 

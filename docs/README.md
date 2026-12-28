@@ -48,7 +48,7 @@ The main flow is `hooksmith generate .`, then `hooksmith lint`, then `hooksmith 
 3. It merges recipes that share an event and matcher, then prints the block as JSON. You merge it into `.claude/settings.json` yourself. Its script paths point at `.claude/hooks/` in your project.
 4. `lint` runs `lintHooksBlock` in [src/linter.ts](../src/linter.ts). It flags unknown events, unknown handler types and missing handler fields. It also flags missing or non-executable scripts, empty matchers, a PreToolUse Bash hook without a timeout, and timeouts that look like milliseconds. It exits with code 1 on any error.
 5. `test "<hook command>"` builds the JSON event Claude Code would send, in [src/fire-test.ts](../src/fire-test.ts). It runs the command with that JSON on standard input, locally or with `--sandbox=e2b`.
-6. It decodes the decision. Exit code 2 means block. A JSON reply with a permission decision means allow, deny, ask or defer. Anything else is a pass. With `--expect=block`, any other decision fails the run.
+6. It decodes the decision. Exit code 2 means block. A JSON reply with a permission decision means allow, deny, ask or defer. Anything else is a pass, also a reply that Claude Code would not read. With `--expect=block`, any other decision fails the run.
 7. Each of these runs appends a line to `logs/run-log.jsonl` through [src/run-log.ts](../src/run-log.ts).
 
 ## Extending it

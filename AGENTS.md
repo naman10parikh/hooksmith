@@ -47,7 +47,7 @@ dsip.json        the self-improvement contract
 - **Recipe:** a named hook pattern (for example `pre-tool-block`) tied to one event; `catalog/recipes.json` lists them.
 - **Hooks block:** the object under the `"hooks"` key: event name, then matchers, then handlers.
 - **Decision:** what a hook told Claude Code. Exit code 2 blocks; `hookSpecificOutput.permissionDecision` can allow,
-  deny, ask or defer; `"decision": "block"` or `"continue": false` blocks; anything else passes.
+  deny, ask or defer; `"decision": "block"` or `"continue": false` blocks; anything else passes. A reply counts only when it is one JSON object and all that the hook prints.
 
 ## Working on hooksmith
 

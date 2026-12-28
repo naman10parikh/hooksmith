@@ -70,16 +70,34 @@ async function runTest(): Promise<number> {
     process.stderr.write(`hooksmith test: write ${bare}=<value>, with an equals sign and a value; nothing was run\n`);
     return 2;
   }
+  // A mistyped option must not go unread: "--sanbox=e2b" would run an untrusted hook here, and "--expected=block" would check nothing.
+  const settingsPath = flag("settings");
+  const options = settingsPath ? /^--(settings|sandbox|cwd)=/ : /^--(event|tool|input|expect|timeout|cwd|sandbox)=|^--json$/;
+  const unread = args.slice(1).find((a) => a.startsWith("--") && !options.test(a));
+  if (unread) {
+    const hint = settingsPath ? "with --settings, use only --sandbox and --cwd" : "put the whole hook command in one pair of quotes, or see hooksmith --help";
+    process.stderr.write(`hooksmith test: ${unread.split("=")[0]} is not an option here (${hint}); nothing was run\n`);
+    return 2;
+  }
+  const timeout = flag("timeout");
+  if (timeout && !(Number(timeout) > 0)) {
+    process.stderr.write("hooksmith test: --timeout needs a number of seconds above 0; nothing was run\n");
+    return 2;
+  }
   const sandbox = asked === "e2b" ? "e2b" : "local";
   const cwd = flag("cwd");
-  const settingsPath = flag("settings");
   if (settingsPath) {
     const settings = JSON.parse(readFileSync(resolve(settingsPath), "utf8")) as { hooks?: Record<string, Array<{ matcher?: string; hooks?: Array<Record<string, unknown>> }>> };
     let failures = 0;
+    let fired = 0;
     for (const [event, matchers] of Object.entries(settings.hooks ?? {})) {
       for (const m of matchers) {
         for (const h of m.hooks ?? []) {
-          if (h?.type !== "command" || typeof h.command !== "string") continue;
+          if (h?.type !== "command" || typeof h.command !== "string") {
+            process.stdout.write(`${event}: not fired, because it is no command hook\n`);
+            continue;
+          }
+          fired++;
           const tool = (m.matcher ?? "").split("|")[0];
           const r = await fireTest({ command: h.command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd(), ...(typeof h.timeout === "number" && h.timeout > 0 ? { timeoutSec: h.timeout } : {}) });
           printResult(`${event}${m.matcher ? ` [${m.matcher}]` : ""}`, r);
@@ -87,6 +105,7 @@ async function runTest(): Promise<number> {
         }
       }
     }
+    if (fired === 0) process.stdout.write(`hooksmith test: no command hook in ${settingsPath}; nothing was run\n`);
     return failures === 0 ? 0 : 1;
   }
   const command = args.slice(1).filter((a) => !a.startsWith("--")).join(" ");
@@ -98,7 +117,6 @@ async function runTest(): Promise<number> {
   const event = flag("event");
   const tool = flag("tool");
   const toolInput = flag("input");
-  const timeout = flag("timeout");
   if (event) input.event = event;
   if (tool) input.toolName = tool;
   if (toolInput) {

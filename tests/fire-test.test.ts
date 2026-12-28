@@ -21,8 +21,21 @@ describe("decodeDecision follows the Claude Code hooks reference", () => {
     expect(decodeDecision(2, "", "nope\n")).toEqual({ decision: "block", reason: "nope" });
   });
   it("permissionDecision in hookSpecificOutput wins", () => {
-    const out = JSON.stringify({ hookSpecificOutput: { permissionDecision: "ask", permissionDecisionReason: "check" } });
-    expect(decodeDecision(0, `log line\n${out}\n`, "")).toEqual({ decision: "ask", reason: "check" });
+    const out = JSON.stringify({ decision: "block", hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "check" } });
+    expect(decodeDecision(0, `${out}\n`, "")).toEqual({ decision: "ask", reason: "check" });
+  });
+  it("a deny that Claude Code does not read is a pass, and the reason says why", () => {
+    const deny = (name?: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: name, permissionDecision: "deny" } });
+    expect(decodeDecision(0, `log line\n${deny("PreToolUse")}\n`, "")).toEqual({ decision: "pass", reason: expect.stringContaining("other text stands before") });
+    expect(decodeDecision(0, `${deny("PreToolUse")}\nlog line\n`, "")).toEqual({ decision: "pass", reason: expect.stringContaining("not one JSON object") });
+    for (const name of [undefined, "PostToolUse"]) expect(decodeDecision(0, deny(name), "")).toEqual({ decision: "pass", reason: expect.stringContaining('"hookEventName": "PreToolUse"') });
+  });
+  it("exit 2 stops nothing where Claude Code only tells the hook what happened", () => {
+    expect(decodeDecision(2, "", "no", "SessionStart")).toEqual({ decision: "pass", reason: "a hook cannot stop SessionStart: no" });
+    expect(decodeDecision(2, "", "no", "PostToolUse")).toEqual({ decision: "block", reason: "no (told to Claude; the tool has already run)" });
+  });
+  it("the old reply approve lets the tool run without a question", () => {
+    expect(decodeDecision(0, '{"decision":"approve"}', "").decision).toBe("allow");
   });
   it("decision: block and continue: false both block", () => {
     expect(decodeDecision(0, JSON.stringify({ decision: "block", reason: "r" }), "").decision).toBe("block");
