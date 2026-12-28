@@ -42,7 +42,7 @@ try {
   process.exit(2);
 }
 const block = settings?.hooks;
-if (!block || typeof block !== "object") process.exit(0);
+if (!block) process.exit(0);
 
 let problems = [];
 const linter = join(root, "dist/src/linter.js");

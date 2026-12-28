@@ -19,4 +19,11 @@ describe("hooksmith test refuses an option without its equals sign", () => {
     expect(r.status).toBe(2);
     expect(r.stdout).toBe("");
   }, 20_000);
+
+  it.each(["--expect=", "--input=null"])("%s, a value that says nothing, runs nothing", (option) => {
+    const r = cli("test", "true", option);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/nothing was run/);
+    expect(r.stdout).toBe("");
+  }, 20_000);
 });
