@@ -9,7 +9,7 @@
  *   - Hook script paths that don't exist on disk
  *   - Hook scripts that aren't executable (POSIX only — skipped on Windows)
  *   - Empty hooks arrays
- *   - Malformed HookMatcher shape (missing `hooks` key)
+ *   - Malformed HookMatcher shape (missing `hooks` key), or a hooks block that is not an object
  */
 
 import { existsSync, accessSync, constants } from "fs";
@@ -77,13 +77,13 @@ export const VALID_EVENTS = new Set([
 ]);
 
 // Handler types and the field each one requires (from the same schema).
-const REQUIRED_FIELDS: Record<string, string[]> = {
-  command: ["command"],
-  http: ["url"],
-  mcp_tool: ["server", "tool"],
-  prompt: ["prompt"],
-  agent: ["prompt"],
-};
+const REQUIRED_FIELDS = new Map<unknown, string[]>([
+  ["command", ["command"]],
+  ["http", ["url"]],
+  ["mcp_tool", ["server", "tool"]],
+  ["prompt", ["prompt"]],
+  ["agent", ["prompt"]],
+]);
 
 /** Claude Code's default hook timeout, in seconds. A larger value was almost always meant as milliseconds. */
 const DEFAULT_TIMEOUT_SECONDS = 600;
@@ -111,7 +111,12 @@ export function lintHooksBlock(hooksBlock: Record<string, any>, projectRoot?: st
     violations.push({ severity, code, message, path });
   }
 
-  for (const [event, matchers] of Object.entries(hooksBlock)) {
+  const isBlock = typeof hooksBlock === "object" && hooksBlock !== null && !Array.isArray(hooksBlock);
+  if (!isBlock) {
+    add("error", "INVALID_MATCHERS", "Expected an object at hooks: event names, each with an array of HookMatchers", "hooks");
+  }
+
+  for (const [event, matchers] of Object.entries(isBlock ? hooksBlock : {})) {
     const eventPath = `hooks.${event}`;
 
     // Unknown event name
@@ -167,12 +172,12 @@ export function lintHooksBlock(hooksBlock: Record<string, any>, projectRoot?: st
         const hook = matcher.hooks[hi];
         const hookPath = `${matcherPath}.hooks[${hi}]`;
 
-        const required = REQUIRED_FIELDS[String(hook.type)];
+        const required = REQUIRED_FIELDS.get(hook?.type); // the entry can be null
         if (!required) {
           add(
             "error",
             "INVALID_HOOK_TYPE",
-            `Hook type "${hook.type}" is not supported. Valid types: ${Object.keys(REQUIRED_FIELDS).join(", ")}.`,
+            `Hook type ${JSON.stringify(hook?.type)} is not supported. Valid types: ${[...REQUIRED_FIELDS.keys()].join(", ")}.`,
             `${hookPath}.type`,
           );
           continue;

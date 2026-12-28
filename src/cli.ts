@@ -64,9 +64,10 @@ async function runTest(): Promise<number> {
     return 2;
   }
   // Refuse "--expect block" too: the value would join the hook command and the check would be skipped.
-  const bare = args.find((a) => /^--(event|tool|input|expect|timeout|cwd|settings)$/.test(a));
+  // "--expect=", from a shell variable that is not set, would skip the check as well.
+  const bare = args.find((a) => /^--(event|tool|input|expect|timeout|cwd|settings)=?$/.test(a))?.replace("=", "");
   if (bare) {
-    process.stderr.write(`hooksmith test: write ${bare}=<value>, with an equals sign; nothing was run\n`);
+    process.stderr.write(`hooksmith test: write ${bare}=<value>, with an equals sign and a value; nothing was run\n`);
     return 2;
   }
   const sandbox = asked === "e2b" ? "e2b" : "local";
@@ -78,7 +79,7 @@ async function runTest(): Promise<number> {
     for (const [event, matchers] of Object.entries(settings.hooks ?? {})) {
       for (const m of matchers) {
         for (const h of m.hooks ?? []) {
-          if (h.type !== "command" || typeof h.command !== "string") continue;
+          if (h?.type !== "command" || typeof h.command !== "string") continue;
           const tool = (m.matcher ?? "").split("|")[0];
           const r = await fireTest({ command: h.command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd(), ...(typeof h.timeout === "number" && h.timeout > 0 ? { timeoutSec: h.timeout } : {}) });
           printResult(`${event}${m.matcher ? ` [${m.matcher}]` : ""}`, r);
@@ -100,7 +101,12 @@ async function runTest(): Promise<number> {
   const timeout = flag("timeout");
   if (event) input.event = event;
   if (tool) input.toolName = tool;
-  if (toolInput) input.toolInput = JSON.parse(toolInput) as Record<string, unknown>;
+  if (toolInput) {
+    const parsed: unknown = JSON.parse(toolInput);
+    // As hook_test does: firing the default input instead of null would report on a case nobody asked for.
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("--input must be a JSON object; nothing was run");
+    input.toolInput = parsed as Record<string, unknown>;
+  }
   if (timeout) input.timeoutSec = Number(timeout);
   const r = await fireTest(input);
   if (args.includes("--json")) process.stdout.write(JSON.stringify(r, null, 2) + "\n");
@@ -168,7 +174,7 @@ if (sub === "lint") {
     process.exit(1);
   }
 
-  const hooksBlock = settings["hooks"] as Record<string, unknown> | undefined;
+  const hooksBlock = settings?.["hooks"] as Record<string, unknown> | undefined;
   if (!hooksBlock) {
     process.stdout.write(`hooksmith lint: no "hooks" key found in ${settingsPath}\n`);
     process.exit(0);

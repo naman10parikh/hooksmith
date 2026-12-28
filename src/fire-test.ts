@@ -9,7 +9,7 @@
 
 import { spawnSync } from "child_process";
 import { existsSync, readFileSync } from "fs";
-import { basename, isAbsolute, relative, resolve } from "path";
+import { basename, dirname, isAbsolute, relative, resolve } from "path";
 import { appendRunLog } from "./run-log.js";
 
 export type Decision = "block" | "deny" | "ask" | "allow" | "defer" | "pass";
@@ -69,6 +69,8 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
 /** Decode a hook's decision from its exit code and output, following the Claude Code hooks reference. */
 export function decodeDecision(exitCode: number | null, stdout: string, stderr: string, event?: string): { decision: Decision; reason: string } {
   if (exitCode === 2) return { decision: "block", reason: stderr.trim() || "exit code 2" };
+  // Claude Code reads the reply only of a hook that exits 0: a guard that prints "deny" and then fails stops nothing.
+  if (exitCode !== 0) return { decision: "pass", reason: exitCode === null ? "" : `non-blocking error (exit ${exitCode})` };
   const text = stdout.trim();
   let lastJson = text
     .split("\n")
@@ -98,7 +100,6 @@ export function decodeDecision(exitCode: number | null, stdout: string, stderr: 
       // Intentionally silent: plain-text stdout is allowed and simply carries no decision.
     }
   }
-  if (exitCode !== 0 && exitCode !== null) return { decision: "pass", reason: `non-blocking error (exit ${exitCode})` };
   return { decision: "pass", reason: "" };
 }
 
@@ -109,6 +110,7 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
     input: JSON.stringify(payload),
     encoding: "utf8",
     timeout: Math.ceil((input.timeoutSec ?? 30) * 1000), // spawnSync refuses a fraction of a millisecond
+    killSignal: "SIGKILL", // a hook can trap the default SIGTERM and run on past its limit
     env: { ...process.env, CLAUDE_PROJECT_DIR: cwd },
   });
   const stdout = r.stdout ?? "";
@@ -129,21 +131,38 @@ function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unk
   };
 }
 
+/** One word of a shell command: quotes and "\ " hold it together; a space or an operator such as ";" ends it. */
+const SHELL_WORD = /(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()])+/g;
+
+/** The word without its quotes and escapes, as the shell passes it on. */
+const unquote = (word: string): string =>
+  word.replace(/\\(.)|"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, escaped?: string, double?: string, single?: string) =>
+    escaped ?? double?.replace(/\\(["\\$`])/g, "$1") ?? single ?? "");
+
 /** Files the command names, as [path on this machine, path in the VM]; the command is rewritten to match. */
 export function stageFiles(command: string, cwd: string): { files: [string, string][]; vmCommand: string } {
   const files: [string, string][] = [];
   let vmCommand = command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, "/home/user/project");
-  for (const raw of command.split(/\s+/)) {
-    const token = raw.replace(/^["']|["']$/g, "").replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, cwd);
+  const outside: string[] = []; // folders outside the project; each gets its own in the VM, so same-named scripts stay apart
+  const words = new Set(command.match(SHELL_WORD));
+  for (const raw of words) {
+    const word = unquote(raw);
+    const token = word.replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, cwd);
     if (!token || token.startsWith("-")) continue;
     const local = isAbsolute(token) ? token : resolve(cwd, token);
-    if (!existsSync(local) || files.some(([l]) => l === local)) continue;
+    if (!existsSync(local)) {
+      if (/\s/.test(word)) word.match(SHELL_WORD)?.forEach((w) => words.add(w)); // sh -c '...' holds a command of its own
+      continue;
+    }
     if (/^\/((usr\/)?s?bin|dev)\//.test(local)) continue; // the VM has its own /bin/sh, /usr/bin/env, /dev/null and so on
     const rel = relative(cwd, local);
     const inProject = !rel.startsWith("..") && !isAbsolute(rel);
-    const vmPath = inProject ? `/home/user/project/${rel}` : `/home/user/hook/${basename(local)}`;
-    if (rel) files.push([local, vmPath]); // the project folder itself is made in the VM; any other folder still fails with a read error
-    if (isAbsolute(token)) vmCommand = vmCommand.split(token).join(vmPath);
+    if (!inProject && !outside.includes(dirname(local))) outside.push(dirname(local));
+    const vmPath = inProject ? `/home/user/project/${rel}` : `/home/user/hook/${outside.indexOf(dirname(local))}/${basename(local)}`;
+    // The project folder itself is made in the VM; any other folder still fails with a read error.
+    if (rel && !files.some(([l]) => l === local)) files.push([local, vmPath]);
+    const quote = raw === token ? "" : raw.startsWith('"') ? '"' : "'";
+    if (isAbsolute(token)) vmCommand = vmCommand.split(raw).join(quote + vmPath + quote);
   }
   return { files, vmCommand };
 }

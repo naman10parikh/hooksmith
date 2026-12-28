@@ -12,7 +12,6 @@
  * Zero runtime dependencies — uses only Node built-ins + hooksmith's own modules.
  */
 
-import * as readline from "readline";
 import { generateHooksBlock, detectProjectType } from "./generator.js";
 import { lintHooksBlock, formatLintResult, projectRootOf } from "./linter.js";
 import { appendRunLog } from "./run-log.js";
@@ -31,7 +30,7 @@ interface JsonRpcRequest {
 
 interface JsonRpcResponse {
   jsonrpc: "2.0";
-  id: string | number;
+  id: string | number | null; // null when the line has no id to answer to
   result?: unknown;
   error?: { code: number; message: string };
 }
@@ -182,7 +181,7 @@ function handleHookLint(
     };
   }
 
-  const hooksBlock = settings["hooks"] as Record<string, unknown> | undefined;
+  const hooksBlock = settings?.["hooks"] as Record<string, unknown> | undefined;
   if (!hooksBlock) {
     return {
       content: [{ type: "text", text: `No "hooks" key found in ${settingsPath}` }],
@@ -212,7 +211,7 @@ function respond(id: string | number, result: unknown): string {
   return JSON.stringify({ jsonrpc: "2.0", id, result } as JsonRpcResponse);
 }
 
-function respondError(id: string | number, code: number, message: string): string {
+function respondError(id: string | number | null, code: number, message: string): string {
   return JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } } as JsonRpcResponse);
 }
 
@@ -243,10 +242,6 @@ function dispatch(req: JsonRpcRequest): string {
       return respondError(id, -32601, `Unknown tool: ${toolName}`);
     }
 
-    case "notifications/initialized":
-      // One-way — no response needed; but we must not error on it
-      return ""; // empty string = skip write
-
     default:
       return respondError(id, -32601, `Method not found: ${method}`);
   }
@@ -254,11 +249,12 @@ function dispatch(req: JsonRpcRequest): string {
 
 // ── stdio transport ────────────────────────────────────────────────────────
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 let pending = 0;
 let closed = false;
+/** Leaves once every answer is out: process.exit alone cuts a long one short. */
+const exitWhenSent = (): boolean => process.stdout.write("", () => process.exit(0));
 
-rl.on("line", (line) => {
+function onLine(line: string): void {
   const trimmed = line.trim();
   if (!trimmed) return;
 
@@ -267,10 +263,16 @@ rl.on("line", (line) => {
     req = JSON.parse(trimmed) as JsonRpcRequest;
   } catch {
     process.stdout.write(
-      respondError(0, -32700, "Parse error") + "\n",
+      respondError(null, -32700, "Parse error") + "\n",
     );
     return;
   }
+  // JSON, but no request: null, 12, [], or an object without a method name or a usable id.
+  if (typeof req?.method !== "string" || !["string", "number", "undefined"].includes(typeof req.id)) {
+    process.stdout.write(respondError(null, -32600, "Invalid Request") + "\n");
+    return;
+  }
+  if (req.id === undefined) return; // a notification, such as notifications/cancelled, gets no answer
 
   if (req.method === "tools/call" && req.params?.["name"] === "hook_test") {
     const toolArgs = (req.params["arguments"] ?? {}) as Record<string, unknown>;
@@ -280,7 +282,7 @@ rl.on("line", (line) => {
       .catch((err: unknown) => process.stdout.write(respondError(req.id, -32603, err instanceof Error ? err.message : String(err)) + "\n"))
       .finally(() => {
         pending--;
-        if (closed && pending === 0) process.exit(0);
+        if (closed && pending === 0) exitWhenSent();
       });
     return;
   }
@@ -292,12 +294,19 @@ rl.on("line", (line) => {
     // One bad call must not take the server down with it.
     out = respondError(req.id, -32603, err instanceof Error ? err.message : String(err));
   }
-  if (out) {
-    process.stdout.write(out + "\n");
-  }
-});
+  process.stdout.write(out + "\n");
+}
 
-rl.on("close", () => {
+// Split at the newline only: node:readline also ends a line at U+2028 and U+2029, which JSON allows inside a text.
+let rest = ""; // the start of a line whose end has not come yet
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk: string) => {
+  const lines = (rest + chunk).split("\n");
+  rest = lines.pop() ?? "";
+  lines.forEach(onLine);
+});
+process.stdin.on("end", () => {
+  onLine(rest);
   closed = true;
-  if (pending === 0) process.exit(0); // otherwise exit once the last async tool call answers
+  if (pending === 0) exitWhenSent(); // otherwise exit once the last async tool call answers
 });
