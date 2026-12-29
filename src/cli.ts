@@ -79,6 +79,14 @@ async function runTest(): Promise<number> {
     process.stderr.write(`hooksmith test: ${unread.split("=")[0]} is not an option here (${hint}); nothing was run\n`);
     return 2;
   }
+  // The hook is one word, in quotes. Any other word is a slip, such as "-sandbox=e2b" or the long dash that a phone makes of "--", and joined
+  // to the command it would run an untrusted hook here. An option given twice is one too: the first would win without a word.
+  const words = args.slice(1).filter((a) => !a.startsWith("--"));
+  const extra = words[settingsPath ? 0 : 1] ?? args.find((a, i) => a.startsWith("--") && args.slice(0, i).some((b) => b.split("=")[0] === a.split("=")[0]));
+  if (extra !== undefined) {
+    process.stderr.write(`hooksmith test: "${extra}" is one word too many (put the whole hook command in one pair of quotes, write each option once and with two hyphens); nothing was run\n`);
+    return 2;
+  }
   const timeout = flag("timeout");
   if (timeout && !(Number(timeout) > 0)) {
     process.stderr.write("hooksmith test: --timeout needs a number of seconds above 0; nothing was run\n");
@@ -99,7 +107,13 @@ async function runTest(): Promise<number> {
           }
           fired++;
           const tool = (m.matcher ?? "").split("|")[0];
-          const r = await fireTest({ command: h.command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd(), ...(typeof h.timeout === "number" && h.timeout > 0 ? { timeoutSec: h.timeout } : {}) });
+          // With "args" there is no shell: the program gets each word as it is written.
+          const words = [h.command, ...(Array.isArray(h.args) ? h.args : [])].map((w) => String(w).split("${CLAUDE_PROJECT_DIR}").join(resolve(cwd ?? ".")));
+          const command = Array.isArray(h.args) ? words.map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ") : h.command;
+          const r = await fireTest({ command, event, toolName: tool && /^\w+$/.test(tool) ? tool : "Bash", sandbox, cwd: cwd ?? process.cwd(), ...(typeof h.timeout === "number" && h.timeout > 0 ? { timeoutSec: h.timeout } : {}) });
+          if (event !== "Interrupt" && (h.async === true || h.asyncRewake === true)) {
+            Object.assign(r, { decision: "pass", reason: "it runs in the background (async), so it can stop nothing" });
+          }
           printResult(`${event}${m.matcher ? ` [${m.matcher}]` : ""}`, r);
           if (!r.ok) failures++;
         }
@@ -108,7 +122,7 @@ async function runTest(): Promise<number> {
     if (fired === 0) process.stdout.write(`hooksmith test: no command hook in ${settingsPath}; nothing was run\n`);
     return failures === 0 ? 0 : 1;
   }
-  const command = args.slice(1).filter((a) => !a.startsWith("--")).join(" ");
+  const command = words[0];
   if (!command) {
     process.stderr.write("usage: hooksmith test \"<hook command>\" [--event=PreToolUse] [--tool=Bash] [--input='{...}'] [--expect=block] [--sandbox=e2b] [--json]\n       hooksmith test --settings=.claude/settings.json [--sandbox=e2b]\n");
     return 2;

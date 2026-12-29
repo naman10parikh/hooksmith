@@ -18,8 +18,10 @@ const JUNK: unknown[] = [null, true, 0, -1, 0.5, 1e300, "", "x", "🙂", "constr
 
 describe("a hook decides only as the Claude Code hooks reference says", () => {
   // Events after which nothing can be stopped, and those where a permissionDecision counts, by Claude Code's own description of each
-  const TOLD = "Setup SessionStart PermissionDenied StopFailure SubagentStart Notification MessageDisplay InstructionsLoaded CwdChanged DirectoryAdded FileChanged WorktreeRemove PostCompact PostModelSwitch SessionEnd Interrupt".split(" ");
+  const TOLD = "Setup SessionStart PermissionDenied StopFailure SubagentStart Notification MessageDisplay InstructionsLoaded CwdChanged DirectoryAdded FileChanged PostCompact PostModelSwitch SessionEnd Interrupt".split(" ");
   const ASKED = ["PreToolUse", "PreModelSwitch", "PreSkillShellCommand"];
+  // Where `continue: false` ends the turn, so what the event is about goes no further
+  const ENDS = ["UserPromptSubmit", "UserPromptExpansion", "PostToolUse", "PostToolUseFailure", "PostToolBatch"];
   it("a hook is said to stop something only when its exit code, its whole output, its event and the event it names all let it", () => {
     for (let i = 0; i < N * 2; i++) {
       const event = pick([...VALID_EVENTS, ...ASKED, ...ASKED, ...ASKED]);
@@ -28,20 +30,22 @@ describe("a hook decides only as the Claude Code hooks reference says", () => {
       const [reply, says] = pick<[unknown, string]>([
         [{ hookSpecificOutput: { hookEventName: names, permissionDecision: d } }, names === event && ASKED.includes(event) ? d : "pass"],
         [{ hookSpecificOutput: { hookEventName: names, permissionDecision: "Deny" } }, "pass"],
-        [{ decision: "block", reason: null }, TOLD.includes(event) ? "pass" : "block"], [{ continue: false }, "block"], [{}, "pass"],
+        [{ decision: "block", reason: null }, TOLD.includes(event) ? "pass" : "block"], [{ continue: false }, ENDS.includes(event) ? "block" : "pass"], [{}, "pass"],
         [{ hookSpecificOutput: null }, "pass"], [{ decision: "approve", continue: "false" }, event === "PreToolUse" ? "allow" : "pass"],
       ]);
       const [before, after] = pick([["", ""], ["", ""], [" \n", "\r\n"], [pick(TEXT), ""], ["", pick(TEXT)], [`${pick(TEXT)}\n`, `\n${pick(TEXT)}`], ["{}\n", ""]]);
       const stdout = before + JSON.stringify(reply, null, pick([0, 2])) + after;
       const whole = `${before}${after}`.trim() === "";
       const { decision } = decodeDecision(exit, stdout, pick(TEXT), event);
-      expect(decision, shown({ event, exit, stdout })).toBe(exit === 0 ? (whole ? says : "pass") : exit === 2 && !TOLD.includes(event) ? "block" : "pass");
+      const byExit = exit === 2 && event !== "PermissionRequest" ? !TOLD.includes(event) : exit !== 0 && exit !== null && event.startsWith("Worktree");
+      const reads = exit !== null && (exit !== 2 || event === "PermissionRequest") && whole; // any other exit code leaves the reply to decide
+      expect(decision, shown({ event, exit, stdout })).toBe(byExit ? "block" : reads ? says : "pass");
     }
   });
 
-  it("a guard that prints deny and then exits 1 stops nothing", () => {
-    const deny = '{"hookSpecificOutput":{"permissionDecision":"deny"}}';
-    expect(decodeDecision(1, deny, "")).toEqual({ decision: "pass", reason: "non-blocking error (exit 1)" });
+  it("a guard that prints deny and then exits 1 still denies", () => {
+    const deny = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}';
+    expect(decodeDecision(1, deny, "").decision).toBe("deny");
   });
 
   it("a hook that traps the polite stop still ends at its limit", async () => {
