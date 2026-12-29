@@ -71,23 +71,29 @@ export function buildPayload(input: FireTestInput, cwd: string): Record<string, 
 /** Events that only tell a hook what happened. By Claude Code's own description of each, an exit code 2 there shows stderr and stops nothing. */
 const CANNOT_STOP = new Set([
   "Setup", "SessionStart", "PermissionDenied", "StopFailure", "SubagentStart", "Notification", "MessageDisplay", "InstructionsLoaded",
-  "CwdChanged", "DirectoryAdded", "FileChanged", "WorktreeRemove", "PostCompact", "PostModelSwitch", "SessionEnd", "Interrupt",
+  "CwdChanged", "DirectoryAdded", "FileChanged", "PostCompact", "PostModelSwitch", "SessionEnd", "Interrupt",
 ]);
+/** Events where `continue: false` ends the turn, so what the event is about goes no further. Elsewhere it blocks nothing: a PreToolUse call still runs. */
+const ENDS_THE_TURN = new Set(["UserPromptSubmit", "UserPromptExpansion", "PostToolUse", "PostToolUseFailure", "PostToolBatch"]);
 /** Events where a reply may hold a permissionDecision. */
 const ASKS_PERMISSION = new Set(["PreToolUse", "PreModelSwitch", "PreSkillShellCommand"]);
 
 /** Decode a hook's decision from its exit code and output, following the Claude Code hooks reference. */
 export function decodeDecision(exitCode: number | null, stdout: string, stderr: string, event = "PreToolUse"): { decision: Decision; reason: string } {
   const noStop = `a hook cannot stop ${event}`;
-  if (exitCode === 2) {
+  // A PermissionRequest hook denies through its reply only: exit code 2 is no decision there.
+  if (exitCode === 2 && event !== "PermissionRequest") {
     const said = stderr.trim() || "exit code 2";
     if (CANNOT_STOP.has(event)) return { decision: "pass", reason: `${noStop}: ${said}` };
     return { decision: "block", reason: event.startsWith("PostToolUse") ? `${said} (told to Claude; the tool has already run)` : said };
   }
-  // Claude Code reads the reply only of a hook that exits 0: a guard that prints "deny" and then fails stops nothing.
-  if (exitCode !== 0) return { decision: "pass", reason: exitCode === null ? "" : `non-blocking error (exit ${exitCode})` };
+  if (exitCode === null) return { decision: "pass", reason: "" };
+  if (exitCode !== 0 && event.startsWith("Worktree")) return { decision: "block", reason: stderr.trim() || `${event} fails on exit code ${exitCode}` };
   // The reply counts only when it is all the hook prints: after a log line, Claude Code reads the whole output as plain text.
   const text = stdout.trim();
+  // With a reply that counts, Claude Code ignores any other exit code: a guard that prints "deny" and exits 1 still denies.
+  const failed = exitCode === 0 ? "" : `non-blocking error (exit ${exitCode})`;
+  if (failed && !text.startsWith("{")) return { decision: "pass", reason: failed };
   let out: Record<string, unknown>;
   try {
     out = JSON.parse(text.startsWith("{") ? text : "{}") as Record<string, unknown>;
@@ -97,10 +103,13 @@ export function decodeDecision(exitCode: number | null, stdout: string, stderr: 
   if (!text.startsWith("{") && /^\s*\{[^]*"(?:permissionDecision|decision|continue)"/m.test(text)) {
     return { decision: "pass", reason: "other text stands before the JSON, so Claude Code reads no decision from it" };
   }
-  if (out.continue === false) return { decision: "block", reason: String(out.stopReason ?? "continue: false") };
-
   const specific = (out.hookSpecificOutput ?? {}) as Record<string, unknown>;
-  const named = specific.hookEventName === event;
+  const named = specific.hookEventName === event || (event === "PreSkillShellCommand" && specific.hookEventName === "PreToolUse");
+  // Without the name of the event in it the whole reply is invalid, and a "decision" beside it is not read either.
+  if (out.hookSpecificOutput !== undefined && !named) {
+    return { decision: "pass", reason: `Claude Code ignores this reply: its hookSpecificOutput needs "hookEventName": "${event}"` };
+  }
+  if (out.continue === false && ENDS_THE_TURN.has(event)) return { decision: "block", reason: String(out.stopReason ?? "continue: false") };
   const pd = specific.permissionDecision;
   if (named && ASKS_PERMISSION.has(event) && (pd === "allow" || pd === "deny" || pd === "ask" || pd === "defer")) {
     return { decision: pd, reason: String(specific.permissionDecisionReason ?? "") };
@@ -112,8 +121,8 @@ export function decodeDecision(exitCode: number | null, stdout: string, stderr: 
   }
   if (out.decision === "block") return { decision: CANNOT_STOP.has(event) ? "pass" : "block", reason: CANNOT_STOP.has(event) ? noStop : String(out.reason ?? "") };
   if (out.decision === "approve" && event === "PreToolUse") return { decision: "allow", reason: String(out.reason ?? "") }; // the old name for allow
-  const ignored = !named && (pd !== undefined || specific.decision !== undefined);
-  return { decision: "pass", reason: ignored ? `Claude Code ignores this hookSpecificOutput: it needs "hookEventName": "${event}"` : "" };
+  if (out.continue === false) return { decision: "pass", reason: `"continue": false ends Claude's turn, but it does not block ${event}` };
+  return { decision: "pass", reason: failed };
 }
 
 function runLocal(input: FireTestInput, cwd: string, payload: Record<string, unknown>): FireTestResult {

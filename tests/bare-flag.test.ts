@@ -20,7 +20,7 @@ describe("hooksmith test refuses an option without its equals sign", () => {
     expect(r.stdout).toBe("");
   }, 20_000);
 
-  it.each([["--sanbox=e2b"], ["--expected=block"], ["--strict"], ["--timeout=soon"], ["--settings=.claude/settings.json", "--expect=block"]])("%s, an option it would not read, runs nothing", (...options) => {
+  it.each([["--sanbox=e2b"], ["--expected=block"], ["--strict"], ["--timeout=soon"], ["--settings=.claude/settings.json", "--expect=block"], ["-sandbox=e2b"], ["—sandbox=e2b"], ["sandbox=e2b"], ["--sandbox=local", "--sandbox=e2b"], ["--settings=.claude/settings.json", "-sandbox=e2b"]])("%s, an option it would not read, runs nothing", (...options) => {
     const r = cli("test", ...(options.length > 1 ? [] : ["true"]), ...options);
     expect([r.status, r.stdout]).toEqual([2, ""]);
     expect(r.stderr).toMatch(/nothing was run/);

@@ -46,8 +46,9 @@ Use when:
 
 The same rules Claude Code uses: exit code 2 blocks (stderr is the reason);
 `hookSpecificOutput.permissionDecision` of `allow`, `deny`, `ask` or `defer` decides;
-`"decision": "block"` or `"continue": false` blocks; any other exit code is a
-non-blocking error, so the decision is `pass`.
+`"decision": "block"` blocks; `"continue": false` ends Claude's turn, so it blocks a prompt but not a tool call.
+With such a reply any other exit code does not count; without one it is a non-blocking error, so the decision is `pass`.
+A hook with `"async": true` runs in the background and can stop nothing, so it is always a `pass`.
 
 A reply counts only when it is one JSON object and all that the hook prints, and `hookSpecificOutput` only when
 its `hookEventName` is the event. Otherwise Claude Code goes on, so the decision is `pass` and the reason says why.

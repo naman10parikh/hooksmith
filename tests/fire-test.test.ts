@@ -37,12 +37,23 @@ describe("decodeDecision follows the Claude Code hooks reference", () => {
   it("the old reply approve lets the tool run without a question", () => {
     expect(decodeDecision(0, '{"decision":"approve"}', "").decision).toBe("allow");
   });
-  it("decision: block and continue: false both block", () => {
+  it("decision: block blocks, but not beside a hookSpecificOutput without its event name", () => {
     expect(decodeDecision(0, JSON.stringify({ decision: "block", reason: "r" }), "").decision).toBe("block");
-    expect(decodeDecision(0, JSON.stringify({ continue: false, stopReason: "s" }), "")).toEqual({ decision: "block", reason: "s" });
+    expect(decodeDecision(0, JSON.stringify({ decision: "block", hookSpecificOutput: { permissionDecision: "deny" } }), "").decision).toBe("pass");
   });
-  it("other exit codes are non-blocking", () => {
+  it("continue: false stops a prompt, but not a tool call or a Stop", () => {
+    const stop = JSON.stringify({ continue: false, stopReason: "s" });
+    expect(decodeDecision(0, stop, "", "UserPromptSubmit")).toEqual({ decision: "block", reason: "s" });
+    for (const event of ["PreToolUse", "Stop", "Notification"]) expect(decodeDecision(0, stop, "", event).decision).toBe("pass");
+  });
+  it("other exit codes are non-blocking, unless the reply decides", () => {
     expect(decodeDecision(1, "", "boom")).toEqual({ decision: "pass", reason: "non-blocking error (exit 1)" });
+    const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "no" } });
+    expect(decodeDecision(1, deny, "")).toEqual({ decision: "deny", reason: "no" });
+    expect(decodeDecision(1, "", "keep it", "WorktreeRemove")).toEqual({ decision: "block", reason: "keep it" });
+  });
+  it("exit 2 is no decision at PermissionRequest", () => {
+    expect(decodeDecision(2, "", "no", "PermissionRequest").decision).toBe("pass");
   });
 });
 
