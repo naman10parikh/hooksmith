@@ -125,7 +125,7 @@ node dist/src/cli.js test "echo no >&2; exit 2" --expect=block --sandbox=e2b
 
 **Fire-testing.** `hooksmith test` sends the hook the JSON a real event carries (`hook_event_name`, `tool_name`,
 `tool_input`, `cwd`) on stdin, sets `CLAUDE_PROJECT_DIR`, and reads the result the way Claude Code does: exit code 2
-blocks; a `permissionDecision` of allow, deny, ask or defer in the output decides, whatever the other exit code; `"decision": "block"`
+blocks an event that a hook can stop; a `permissionDecision` of allow, deny, ask or defer in the output decides, whatever the other exit code; `"decision": "block"`
 blocks; `"continue": false` blocks a prompt but not a tool call; anything else passes, and so does a reply that Claude Code would not read, such as JSON after a log line, or a hook with `"async": true`. With `--sandbox=e2b`, the files the command names are uploaded to
 a new E2B Firecracker VM, the hook runs there, and the VM is killed. No Claude session is started, so it costs nothing
 to run on every change; `verify` is the slower end-to-end check.
