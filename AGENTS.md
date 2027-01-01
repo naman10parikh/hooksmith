@@ -21,7 +21,7 @@ locally or inside an E2B microVM.
 | CLI | `hooksmith verify` | Starts a real Claude session to prove events fire (slow; spends a session) |
 | MCP | `hooksmith-mcp` tools `hook_generate`, `hook_lint`, `hook_test` | The same three as JSON-RPC tools over stdio |
 | Skills | `skills/hook-generate`, `skills/hook-lint`, `skills/hook-fire-test` | Step-by-step playbooks for each job |
-| Sub-agents | `.claude/agents/hook-reviewer.md`, `.claude/agents/hook-fire-tester.md` | A reviewer that reads and lints; a tester that runs |
+| Sub-agents | `.claude/agents/hook-reviewer.md`, `.claude/agents/hook-fire-tester.md` | A reviewer that lints and fires each hook once; a tester that fires chosen cases. Both run hooks on this machine: for untrusted ones, ask for `--sandbox=e2b` |
 | Hook | `hooks/settings-guard.mjs` (PostToolUse on Write, Edit, MultiEdit) | Tells the agent when an edited hooks file has errors |
 
 `--sandbox=e2b` needs `E2B_API_KEY` in the environment and uploads only the files the hook command names.
@@ -38,7 +38,7 @@ evals/           eval.ts, golden tasks that gate every pull request
 tests/           the unit tests
 scripts/         mcp-smoke.mjs (MCP end to end), event-drift.mjs (the nightly improvement signal)
 .claude/         settings.json (hooksmith's own hooks), hooks/ (two guards and their test), agents/ (the two personas)
-.claude-plugin/  plugin.json and marketplace.json
+.claude-plugin/  plugin.json, marketplace.json and manifest.json
 dsip.json        the self-improvement contract
 ```
 
@@ -46,9 +46,9 @@ dsip.json        the self-improvement contract
 
 - **Recipe:** a named hook pattern (for example `pre-tool-block`) tied to one event; `catalog/recipes.json` lists them.
 - **Hooks block:** the object under the `"hooks"` key: event name, then matchers, then handlers.
-- **Decision:** what a hook told Claude Code. Exit code 2 blocks an event that a hook can stop; `hookSpecificOutput.permissionDecision` can allow,
+- **Decision:** what a hook told Claude Code. Exit code 2 blocks an event that a hook can stop, except `PermissionRequest`: there, set `hookSpecificOutput.decision.behavior` to `allow` or `deny`; `hookSpecificOutput.permissionDecision` can allow,
   deny, ask or defer; `"decision": "block"` blocks; `"continue": false` ends Claude's turn, so it blocks a prompt but not a
-  tool call; anything else passes. A reply counts only when it is one JSON object and all that the hook prints.
+  tool call; any exit code but 0 blocks a `Worktree*` event; anything else passes. A reply counts only when it is one JSON object and all that the hook prints.
 
 ## Working on hooksmith
 
@@ -58,7 +58,8 @@ dsip.json        the self-improvement contract
 3. Lint and fire hooksmith's own hooks after touching them:
    `node dist/src/cli.js lint .claude/settings.json && node dist/src/cli.js lint hooks/hooks.json && node dist/src/cli.js test --settings=.claude/settings.json`
 4. New hook events: add them to `VALID_EVENTS` in `src/linter.ts` and to the list in `hooks/settings-guard.mjs`
-   (a test keeps the two equal), with one eval case each.
+   (a test keeps the two equal), with one eval case each. Add them to the sets in `src/fire-test.ts` that fit, such as
+   `CANNOT_STOP`: no test notices a missing one.
 
 ## What not to do
 
