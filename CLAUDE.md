@@ -46,7 +46,7 @@ npx tsx src/cli.ts verify          # starts a real Claude session; run it rarely
   Two guards in `.claude/hooks/` run before tool calls and log what they refuse to `~/.claude/hooks-logs/`.
   The settings guard also uses the linter in `dist/` when it exists, so rebuild after you change `src/linter.ts`.
 - **MCP:** the root `.mcp.json` starts the published server through `npx` (safe for anyone who installs the plugin).
-  To use this checkout's own build instead, run `claude --mcp-config .mcp.dev.json`.
+  To use this checkout's own build instead, run `claude --mcp-config .mcp.dev.json --strict-mcp-config`.
 - **Run log:** built code and code run from `src/` (`npx tsx`, `pnpm test`) both write to `logs/run-log.jsonl` here.
 - **E2B:** `hooksmith test --sandbox=e2b` reads `E2B_API_KEY` from the environment. Never print it. `pnpm test` skips the live E2B test unless `HOOKSMITH_LIVE_E2B=1` is also set, since each run boots a paid sandbox. The evals start a real Claude session only when `HOOKSMITH_LIVE_VERIFY=1` is set.
 
@@ -60,4 +60,4 @@ npx tsx src/cli.ts verify          # starts a real Claude session; run it rarely
 ## Reuse (don't rebuild)
 
 - For a worked example, read this repository's `.claude/settings.json` and `hooks/settings-guard.mjs`
-- A recipe lives in two places. `src/generator.ts` (`RecipeId`, `buildRecipes`, `RECIPE_EVENT`, `DEFAULT_RECIPES`) decides what `generate` emits. `catalog/recipes.json` only describes it and feeds `recall`. Change both together; `tests/recipes.test.ts` compares them.
+- A recipe lives in two places, and the `hook_generate` tool in `src/mcp-server.ts` lists its ID (no test checks that list). `src/generator.ts` (`RecipeId`, `buildRecipes`, `RECIPE_EVENT`, `DEFAULT_RECIPES`) decides what `generate` emits. `catalog/recipes.json` only describes it and feeds `recall`. Change both together; `tests/recipes.test.ts` compares them.
